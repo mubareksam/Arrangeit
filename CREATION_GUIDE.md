@@ -361,15 +361,19 @@ tauri::Builder::default()
 
 ## 7. Icons
 
-Put a 1024×1024 PNG at `src-tauri/icons/icon.png`, then:
+The brand is generated from two masters kept in `docs/brand/source/`:
+
+- `mark.png` — the stacked-chevron mark, transparent, 1000×1000.
+- `lockup-sheet.jpg` — the designer's sheet: the same mark above the wordmark.
 
 ```bash
-npx tauri icon src-tauri/icons/icon.png
+npm run brand          # alias: npm run icons
 ```
 
-Generates `32x32.png`, `128x128.png`, `128x128@2x.png`, `icon.ico`, `icon.icns` and the
-Windows Store logos. Delete the generated `android/` and `ios/` folders if you only ship
-desktop.
+That writes `src-tauri/icons/*` (`32x32.png`, `128x128.png`, `128x128@2x.png`, `icon.ico`,
+`icon.icns`, the Windows Store logos), `docs/icon.png`, the light/dark lockups in
+`docs/brand/`, and the web copies in `public/`. The `.ico` is written by hand: Windows only
+honours PNG-compressed entries at 256 px, so 16–128 must be 32-bit DIBs.
 
 ---
 

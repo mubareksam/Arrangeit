@@ -429,16 +429,17 @@ button {
   flex: 0 0 auto;
 }
 
+/* The mark ships as artwork (public/brand/icon.png), so the tile, the gradient
+   and the chevrons are identical to the taskbar and installer icons. */
 .brand-mark {
   width: 29px;
   height: 29px;
-  border-radius: 10px;
-  display: grid;
-  place-items: center;
-  background: linear-gradient(145deg, var(--accent), var(--accent-2) 78%);
-  color: var(--on-accent);
-  box-shadow: 0 8px 20px -10px var(--accent-glow), inset 0 1px 0 rgb(255 255 255 / 0.45);
+  border-radius: 7px;
+  display: block;
   flex: 0 0 auto;
+  box-shadow: 0 8px 20px -10px var(--accent-glow);
+  -webkit-user-drag: none;
+  user-select: none;
 }
 
 .brand-name {
@@ -2797,19 +2798,31 @@ button {
 
 .about-hero {
   display: flex;
-  gap: 14px;
+  flex-direction: column;
   align-items: center;
+  gap: 10px;
+  text-align: center;
+  padding: 4px 0 2px;
 }
 
-.about-mark {
-  flex: 0 0 auto;
-  display: grid;
-  place-items: center;
-  padding: 10px;
-  border-radius: 16px;
-  background: var(--surface-2);
-  border: 1px solid var(--border-soft);
-  box-shadow: inset 0 1px 0 var(--glass-hi);
+.about-lockup {
+  width: min(168px, 46%);
+  height: auto;
+  filter: drop-shadow(0 14px 26px rgb(0 0 0 / 0.42));
+  -webkit-user-drag: none;
+  user-select: none;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
 }
 
 .about-name {

@@ -50,50 +50,32 @@ jobs:
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.7.0
-          name: ArrangeIt 1.7.0 (Windows x64)
+          tag_name: v1.8.0
+          name: ArrangeIt 1.8.0 (Windows x64)
           body: |
-            **ArrangeIt 1.7.0** — local-first file organizer for Windows x64.
+            **ArrangeIt 1.8.0** — local-first file organizer for Windows x64.
 
-            Run `ArrangeIt_1.7.0_x64-setup.exe`. It **upgrades 1.6.x in place**
+            Run `ArrangeIt_1.8.0_x64-setup.exe`. It **upgrades 1.7.x in place**
             (same app id and install folder — you never end up with two copies).
 
-            ### New: programs stay together
-            Sorting by file type used to pull a build apart: the `.dll` went one way, the
-            `.obj` another, and the `.exe` stopped running. ArrangeIt now works out which
-            files *belong* to which program — from the file names, not just the extensions —
-            and moves each set into one folder, following the file you double-click:
+            ### New mark
+            The stacked-chevron mark replaces the old monogram: three chevrons rising into
+            a peak, cyan to royal blue, with a white counter that reads as an `A`. The
+            taskbar, Start menu, window, installer, README, browser tab and the in-app
+            header all render the same artwork, so nothing looks like a different app.
 
-            - `tool.exe` + `tool.dll` + `tool.pdb` + `tool.obj` + `SDL2.dll` + `tool.runtimeconfig.json`
-              → **one** `Programs & Builds` folder.
-            - a loose `.dll`, `.pak`, `.bundle` or `.resources` joins the program it serves.
-            - `tool.py` + `tool.pyc`, and `.meta` / `.xmp` / `.aae` sidecars, follow the file
-              they belong to instead of drifting into another folder.
-            - split archives (`backup.zip` + `.z01` + `.z02`) and `.rar` parts travel together.
+            The wordmark is re-set from the designer's own letterforms — the sheet spelled
+            it `ARRENGEIT`, and the letters are now **ARRANGEIT** with no stroke redrawn.
+            Light and dark lockups ship for light and dark surfaces, the About dialog shows
+            the dark one above the version badges, and the `.ico` keeps 32-bit DIB entries
+            at 16–128 px with PNG only at 256 so Windows Explorer draws it sharply.
 
-            Everything it pins is listed in the panel as *Kept together*, with the reason
-            ("runs with tool.exe"), so you can see it before anything moves. A new
-            **Keep programs together** switch turns the behaviour off if you want a pure
-            type sort.
+            Every asset is generated from two masters by `npm run brand`: 16 PNG sizes, the
+            `.ico`, the `.icns`, the lockups, the favicon and the web copies.
 
-            ### Smarter code detection
-            A folder of `.c`, `.cpp`, `.py` or `.cs` files is now recognised as a code
-            project even when the only "signature" is its own compiled output — an
-            `.exe`/`.obj` whose name matches a source file counts as proof. Developers also
-            gain `Programs & Builds`, `Packages` and `Logs` folders, listed in the order a
-            repository actually uses.
-
-            ### Refinements
-            - Up to four disciplines are split in mixed folders (graphics + video + code in
-              one place each get their own branch).
-            - Files with a role in a structure (a `.aep`, an `.indd`) now follow their own
-              discipline instead of falling into the biggest one.
-            - `main` / `index` / `program` are no longer treated as project names, so a flat
-              code folder no longer nests itself inside `Main/`.
-            - Compiled binaries are shown as code in the file list instead of "Other".
-
-            Recycle Bin deletion, Ctrl+Z undo, in-place upgrades and the unsigned build are
-            unchanged.
+            ### Unchanged
+            Smart arrange, persona structures, programs-kept-together, Recycle Bin deletion,
+            Ctrl+Z undo and in-place upgrades behave exactly as in 1.7.0.
 
           files: src-tauri/target/release/bundle/nsis/*.exe
           fail_on_unmatched_files: true
