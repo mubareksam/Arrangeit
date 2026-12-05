@@ -50,51 +50,50 @@ jobs:
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.6.0
-          name: ArrangeIt 1.6.0 (Windows x64)
+          tag_name: v1.7.0
+          name: ArrangeIt 1.7.0 (Windows x64)
           body: |
-            **ArrangeIt 1.6.0** — local-first file organizer for Windows x64.
+            **ArrangeIt 1.7.0** — local-first file organizer for Windows x64.
 
-            Run `ArrangeIt_1.6.0_x64-setup.exe`. It **upgrades 1.5.x in place**
+            Run `ArrangeIt_1.7.0_x64-setup.exe`. It **upgrades 1.6.x in place**
             (same app id and install folder — you never end up with two copies).
 
-            ### New: Smart arrange
-            The Arrange tab now opens on **Smart**, which reads the folder instead of asking
-            you to describe it. It weighs signature formats (.aep, .prproj, .als, .CR3) over
-            generic ones, reads file names for deliverables ("final", "approved"), screenshots
-            and installers, finds project folders from shared name stems, spots multi-year
-            spans, and — when a folder genuinely holds two or three disciplines — splits it
-            into `Design/`, `Video/`, `Audio/` and so on, each with that discipline's own
-            folder roles. Folders for fields it does not model (legal, medical, teaching…)
-            fall back to meaning-based generic folders: Contracts & Invoices, Final & Approved,
-            Working Files, Documents, media, archives. Nothing is silent: the panel shows what
-            it detected, with a confidence meter, the reasons, and a tree of the folders it
-            will create.
+            ### New: programs stay together
+            Sorting by file type used to pull a build apart: the `.dll` went one way, the
+            `.obj` another, and the `.exe` stopped running. ArrangeIt now works out which
+            files *belong* to which program — from the file names, not just the extensions —
+            and moves each set into one folder, following the file you double-click:
 
-            ### Rebuilt persona structures
-            All 14 professions were rewritten from how practitioners actually file — studio
-            folders for producers (Sessions · Stems · Bounces & Mixes · References · Samples &
-            Loops · Audio Recordings · MIDI · Presets · Docs), numbered production folders for
-            video (Footage · Audio · Project Files · Graphics · Proxies · LUTs · Exports), the
-            date-first session tree photographers use, client/working/exports for designers,
-            and conventional repository layout for developers. 56 structures in total.
+            - `tool.exe` + `tool.dll` + `tool.pdb` + `tool.obj` + `SDL2.dll` + `tool.runtimeconfig.json`
+              → **one** `Programs & Builds` folder.
+            - a loose `.dll`, `.pak`, `.bundle` or `.resources` joins the program it serves.
+            - `tool.py` + `tool.pyc`, and `.meta` / `.xmp` / `.aae` sidecars, follow the file
+              they belong to instead of drifting into another folder.
+            - split archives (`backup.zip` + `.z01` + `.z02`) and `.rar` parts travel together.
 
-            Numbers are applied at plan time, so a plan never ships `02_` and `05_` with
-            nothing in between — only folders that receive files exist, numbered in the
-            profession's own order.
+            Everything it pins is listed in the panel as *Kept together*, with the reason
+            ("runs with tool.exe"), so you can see it before anything moves. A new
+            **Keep programs together** switch turns the behaviour off if you want a pure
+            type sort.
 
-            ### Fixed: desktop.ini stayed visible
-            `desktop.ini` is no longer listed as a file (scans skip `desktop.ini`, `Thumbs.db`,
-            `.DS_Store` and Office lock files), the hide step now *verifies* the hidden+system
-            attributes and retries once, `[ViewState]` was dropped so Explorer stops rewriting
-            the file and losing those flags, and turning the switch off makes it visible again.
-            The switch now acts immediately on folders that already have an icon.
+            ### Smarter code detection
+            A folder of `.c`, `.cpp`, `.py` or `.cs` files is now recognised as a code
+            project even when the only "signature" is its own compiled output — an
+            `.exe`/`.obj` whose name matches a source file counts as proof. Developers also
+            gain `Programs & Builds`, `Packages` and `Logs` folders, listed in the order a
+            repository actually uses.
 
-            ### Also
-            - Plan folders are shown as a tree with the reason each one exists.
-            - Persona cards, template chips with a ★ recommendation, and a one-click "Not
-              listed? Smart" card.
-            - Recycle Bin deletion and Ctrl+Z undo unchanged; in-place upgrade unchanged.
+            ### Refinements
+            - Up to four disciplines are split in mixed folders (graphics + video + code in
+              one place each get their own branch).
+            - Files with a role in a structure (a `.aep`, an `.indd`) now follow their own
+              discipline instead of falling into the biggest one.
+            - `main` / `index` / `program` are no longer treated as project names, so a flat
+              code folder no longer nests itself inside `Main/`.
+            - Compiled binaries are shown as code in the file list instead of "Other".
+
+            Recycle Bin deletion, Ctrl+Z undo, in-place upgrades and the unsigned build are
+            unchanged.
 
           files: src-tauri/target/release/bundle/nsis/*.exe
           fail_on_unmatched_files: true

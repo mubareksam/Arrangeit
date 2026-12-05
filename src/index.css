@@ -2989,6 +2989,62 @@ button.brand:focus-visible {
   flex: 0 0 auto;
 }
 
+.smart-kept {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  padding: 7px 9px;
+  border-radius: 10px;
+  border: 1px dashed color-mix(in srgb, var(--accent) 38%, transparent);
+  background: color-mix(in srgb, var(--accent) 5%, transparent);
+}
+
+.smart-kept .label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--accent);
+  margin-right: 2px;
+}
+
+.smart-bundle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 240px;
+  padding: 0 8px;
+  height: 22px;
+  font-size: 10.5px;
+  background: color-mix(in srgb, var(--surface-2) 60%, transparent);
+  border: 1px solid var(--border-soft);
+}
+
+.smart-bundle svg {
+  flex: 0 0 auto;
+  color: var(--text-3);
+}
+
+.smart-bundle[data-kind="run"] svg {
+  color: var(--ok);
+}
+
+.smart-bundle .ellipsis {
+  max-width: 118px;
+}
+
+.smart-bundle-dest {
+  padding-left: 5px;
+  margin-left: 1px;
+  border-left: 1px solid var(--border-soft);
+  color: var(--text-3);
+  font-size: 10px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 96px;
+}
+
 .persona-smart {
   border-style: dashed;
   grid-column: span 1;

@@ -77,6 +77,38 @@ function PlanTree({ groups, empty }: { groups: PlanGroup[]; empty: string }) {
   );
 }
 
+interface KeptRowProps {
+  bundles: { id: string; label: string; folder: string; files: number; reason: string; runnable?: boolean }[];
+}
+
+/**
+ * Files that were pinned to the same folder because they only work together.
+ * Shown as chips: the folder is in the tooltip, the point is the bundle.
+ */
+function KeptRow({ bundles }: KeptRowProps) {
+  if (bundles.length === 0) return null;
+  return (
+    <div className="smart-kept">
+      <span className="label">
+        <Icon name="link" size={11} /> Kept together
+      </span>
+      {bundles.slice(0, 4).map((bundle) => (
+        <span
+          key={bundle.id}
+          className="chip smart-bundle"
+          data-kind={bundle.runnable ? "run" : "part"}
+          title={`${bundle.reason}\n→ ${bundle.folder}\n${bundle.files} files move as one`}
+        >
+          <Icon name={bundle.runnable ? "play" : "layers"} size={9} />
+          <span className="ellipsis">{bundle.label}</span>
+          <span className="smart-bundle-dest">{bundle.folder.split("/").pop()}</span>
+        </span>
+      ))}
+      {bundles.length > 4 ? <span className="hint">+{bundles.length - 4} more</span> : null}
+    </div>
+  );
+}
+
 export function ArrangeTab({
   rule,
   setRule,
@@ -250,6 +282,8 @@ export function ArrangeTab({
               ))}
             </div>
 
+            <KeptRow bundles={smart.report.keptTogether} />
+
             <div className="row wrap" style={{ gap: 12 }}>
               <Toggle
                 checked={smartOptions.splitDisciplines}
@@ -268,6 +302,12 @@ export function ArrangeTab({
                 onChange={(yearArchive) => patch({ smart: { ...smartOptions, yearArchive } })}
                 label="Year archive"
                 hint="Add a year folder when files span several years"
+              />
+              <Toggle
+                checked={smartOptions.keepTogether}
+                onChange={(keepTogether) => patch({ smart: { ...smartOptions, keepTogether } })}
+                label="Keep programs together"
+                hint="An .exe stays with its .dll, .obj and config; a RAW photo stays with its sidecar"
               />
             </div>
 
@@ -362,6 +402,8 @@ export function ArrangeTab({
             </div>
 
             <PlanTree groups={planGroups} empty={files.length === 0 ? "Scan a folder to preview the structure." : "No files match this structure."} />
+
+            <KeptRow bundles={professionPlan?.kept ?? []} />
 
             {(() => {
               const leftovers = planGroups.filter((group) => /(^|\/)Other$/.test(group.folder)).reduce((sum, group) => sum + group.files, 0);

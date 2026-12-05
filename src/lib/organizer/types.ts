@@ -85,7 +85,13 @@ export const KIND_CONFIG: Record<FileKind, KindMeta> = {
     plural: "Code",
     glyph: "⌘",
     color: "#34d399",
-    extensions: ["ts", "tsx", "js", "jsx", "rs", "py", "go", "java", "c", "cpp", "h", "cs", "rb", "php", "sh", "json", "yml", "yaml", "toml", "sql", "html", "css"],
+    // Sources plus the artefacts a compiler leaves behind, so a .exe/.obj/.dll
+    // shows up as code instead of "Other".
+    extensions: [
+      "ts", "tsx", "js", "jsx", "rs", "py", "go", "java", "c", "cpp", "h", "cs", "rb", "php", "sh",
+      "json", "yml", "yaml", "toml", "sql", "html", "css",
+      "exe", "dll", "obj", "pdb", "ilk", "exp", "lib", "class", "jar", "pyc", "so", "dylib", "apk", "ipa", "wasm",
+    ],
   },
   other: {
     label: "Other",
@@ -150,12 +156,18 @@ export interface SmartOptions {
   projectFolders: boolean;
   /** Add a year folder when the files span several years. */
   yearArchive: boolean;
+  /**
+   * Keep files that only work together in one folder: the .exe with its .dll,
+   * .obj and config, a RAW photo with its .xmp, a split archive with its parts.
+   */
+  keepTogether: boolean;
 }
 
 export const DEFAULT_SMART_OPTIONS: SmartOptions = {
   splitDisciplines: true,
   projectFolders: true,
   yearArchive: false,
+  keepTogether: true,
 };
 
 export interface ArrangeItem {
