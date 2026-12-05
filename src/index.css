@@ -3021,6 +3021,34 @@ button.brand:focus-visible {
   margin-right: 2px;
 }
 
+/* Learned destinations — a quiet, green-ish band so it reads as "yours", not "rules". */
+.smart-habits {
+  border-style: solid;
+  border-color: color-mix(in srgb, var(--ok, #35d49b) 34%, transparent);
+  background: color-mix(in srgb, var(--ok, #35d49b) 7%, transparent);
+}
+
+.smart-habits .label {
+  color: color-mix(in srgb, var(--ok, #35d49b) 78%, var(--text-1));
+}
+
+.smart-habits .hint {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--text-3);
+  font-size: 10.5px;
+}
+
+.smart-habits .spacer {
+  flex: 0 0 auto;
+}
+
+.smart-habits .chip {
+  height: 20px;
+  padding: 0 8px;
+  font-size: 10.5px;
+}
+
 .smart-bundle {
   display: inline-flex;
   align-items: center;

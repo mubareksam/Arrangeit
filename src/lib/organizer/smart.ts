@@ -40,6 +40,7 @@ import {
   type ProfessionId,
   type RoleRule,
 } from "./structures";
+import { readHabits, habitFolder, type HabitMap } from "./memory";
 import { DEFAULT_SMART_OPTIONS, type AppFile, type SmartOptions } from "./types";
 
 export const DEFAULT_SMART: SmartOptions = DEFAULT_SMART_OPTIONS;
@@ -58,6 +59,14 @@ export interface SmartDiscipline {
   discipline: string;
   files: number;
   share: number;
+}
+
+/** A file that went where you have filed that kind of file before. */
+export interface SmartHabit {
+  file: string;
+  folder: string;
+  /** `pdf files`, `images` — what the habit is keyed on. */
+  subject: string;
 }
 
 /** A set of files pinned to one folder because they only work together. */
@@ -81,6 +90,8 @@ export interface SmartReport {
   groups: SmartGroup[];
   /** Programs, sidecars and split archives kept in one folder. */
   keptTogether: SmartKept[];
+  /** Files placed by your own habits rather than by the rules. */
+  habits: SmartHabit[];
   notes: string[];
   folders: number;
 }
@@ -192,6 +203,13 @@ function bestRole(profession: Profession, file: AppFile): RoleRule {
   return { folder: profession.fallback };
 }
 
+/** Every folder the structure can offer, in the profession's own order. */
+function professionRoles(profession: Profession): string[] {
+  const roles = profession.roles.map((role) => role.folder);
+  if (!roles.includes(profession.fallback)) roles.push(profession.fallback);
+  return roles;
+}
+
 function deliverableRole(profession: Profession): string | null {
   const role = profession.roles.find((entry) => /export|render|deliver|master|bounce|approved|final/i.test(entry.folder));
   return role?.folder ?? null;
@@ -234,7 +252,7 @@ function detectProjects(files: AppFile[], skip: Set<string>): Map<string, number
   return counts;
 }
 
-export function smartPlan(files: AppFile[], options: SmartOptions): SmartPlan {
+export function smartPlan(files: AppFile[], options: SmartOptions, habits: HabitMap = readHabits()): SmartPlan {
   const folders = new Map<string, string>();
   const reasons = new Map<string, string>();
 
@@ -249,6 +267,7 @@ export function smartPlan(files: AppFile[], options: SmartOptions): SmartPlan {
         projects: [],
         groups: [],
         keptTogether: [],
+        habits: [],
         notes: [],
         folders: 0,
       },
@@ -321,6 +340,7 @@ export function smartPlan(files: AppFile[], options: SmartOptions): SmartPlan {
   const projects = new Map<string, number>();
   const disciplineFiles = new Map<ProfessionId, number>();
   const ownerByFile = new Map<string, Profession>();
+  const habitsUsed: SmartHabit[] = [];
 
   for (const file of files) {
     let owner = primary;
@@ -354,6 +374,12 @@ export function smartPlan(files: AppFile[], options: SmartOptions): SmartPlan {
 
     let leaf = role.folder;
 
+    // Your own filing beats the rules: if you have twice put this kind of file
+    // in one of this structure's folders, that is where it goes.
+    const roleNames = professionRoles(owner);
+    const remembered = habitFolder(file, roleNames, habits);
+    const fromHabit = Boolean(remembered) && remembered !== leaf;
+
     if (SCREENSHOT.test(file.name)) {
       leaf = "Screenshots";
       why.push("screenshot name");
@@ -376,6 +402,16 @@ export function smartPlan(files: AppFile[], options: SmartOptions): SmartPlan {
       why.push(`${role.exts.slice(0, 2).join(", ")} files`);
     } else {
       why.push(`${owner.label.toLowerCase()} ${file.kind} file`);
+    }
+
+    if (fromHabit && remembered) {
+      leaf = remembered;
+      habitsUsed.push({
+        file: file.name,
+        folder: remembered,
+        subject: file.ext ? `.${file.ext} files` : `${file.kind} files`,
+      });
+      why.push(`you file ${file.ext ? `.${file.ext}` : file.kind} here`);
     }
 
     if (owner.id === "photographer") {
@@ -498,6 +534,12 @@ export function smartPlan(files: AppFile[], options: SmartOptions): SmartPlan {
   if ([...byFolder.keys()].some((key) => key.endsWith("Screenshots"))) {
     notes.push("Screenshots are pulled out of the real work.");
   }
+  if (habitsUsed.length > 0) {
+    const folders = new Set(habitsUsed.map((entry) => entry.folder));
+    notes.push(
+      `${habitsUsed.length} file${habitsUsed.length === 1 ? "" : "s"} filed by your own habit${folders.size === 1 ? ` (${[...folders][0]})` : ""} — ArrangeIt remembers where you put things.`,
+    );
+  }
   if (kept.length > 0) {
     const programs = kept.filter((entry) => entry.runnable);
     if (programs.length > 0) {
@@ -526,6 +568,7 @@ export function smartPlan(files: AppFile[], options: SmartOptions): SmartPlan {
       projects: [...projects.entries()].map(([name, count]) => ({ name, files: count })).sort((a, b) => b.files - a.files),
       groups,
       keptTogether: kept,
+      habits: habitsUsed,
       notes,
       folders: byFolder.size,
     },

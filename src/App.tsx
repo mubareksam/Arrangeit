@@ -35,6 +35,7 @@ import {
   type KeeperStrategy,
 } from "./lib/organizer/engine";
 import { DEMO_FOLDER_STYLES, DEMO_LOG, DEMO_ROOT, MOCK_FILES, MOCK_FOLDERS } from "./lib/organizer/mockData";
+import { recordHabits } from "./lib/organizer/memory";
 import {
   applyFolderStyle,
   commitRename,
@@ -46,6 +47,7 @@ import {
   pickFolder,
   refreshShell,
   renameFolders,
+  startupFolder,
   toggleDesktopIni,
   resetFolderStyle,
   revealInExplorer,
@@ -327,7 +329,8 @@ export default function App() {
     [beginTask, endTask, isCancelled, pushLog, recursive, showToast],
   );
 
-  // Resume the last folder on launch (desktop only) — flat by default, so it is instant.
+  // Launch target: the folder passed on the command line (Explorer context menu)
+  // wins over last session's folder. Flat by default, so it is instant.
   useEffect(() => {
     if (!tauri) return;
     let last = "";
@@ -336,7 +339,11 @@ export default function App() {
     } catch {
       last = "";
     }
-    if (last) void scanInto(last, true);
+    void (async () => {
+      const requested = await startupFolder();
+      const target = requested || last;
+      if (target) await scanInto(target, true);
+    })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -511,6 +518,13 @@ export default function App() {
         );
         const listed = await listFolders(root);
         setFolders(listed);
+
+        // Remember where things went, so the next plan agrees with you.
+        const learned = recordHabits(
+          items.filter((item) => item.status === "ok").map((item) => ({ file: item.file, folder: item.targetFolder })),
+        );
+        if (learned > 0) pushLog("arrange", `Remembered ${learned} placements`, "Smart will prefer these folders next time");
+
         showToast(`${outcome.action === "move" ? "Moved" : "Copied"} ${outcome.performed} files — Ctrl+Z to undo`);
       }
     } catch (error) {
@@ -1019,6 +1033,14 @@ export default function App() {
       { id: "undo", label: "Undo last change", group: "Actions", icon: "undo", keys: "Ctrl+Z", run: () => void handleUndo() },
       { id: "csv", label: "Export plan as CSV", group: "Actions", icon: "download", run: () => void exportPlan() },
       { id: "search", label: "Search files", group: "Actions", icon: "search", keys: "/", run: () => document.getElementById("file-search")?.focus() },
+      {
+        id: "refresh-icons",
+        label: "Refresh Windows icons",
+        desc: "Taskbar or folder icon still showing the old artwork? This flushes the shell cache",
+        group: "Windows",
+        icon: "refresh",
+        run: () => void handleRefreshShell(),
+      },
     );
 
     for (const item of THEMES) {
@@ -1066,7 +1088,7 @@ export default function App() {
       {
         id: "persona",
         label: "Arrange by profession…",
-        desc: "13 structures — designer, video, coder, student…",
+        desc: "14 structures — designer, video, coder, student…",
         group: "Actions",
         icon: "layers",
         run: () => {
@@ -1108,6 +1130,7 @@ export default function App() {
     exportPlan,
     handleArrange,
     handleAutoStyle,
+    handleRefreshShell,
     handleUndo,
     keepOnePerFolder,
     rule,
