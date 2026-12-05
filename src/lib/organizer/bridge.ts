@@ -50,6 +50,19 @@ export interface ScanResult {
   truncated: boolean;
 }
 
+/**
+ * The folder ArrangeIt was launched with — set when a folder is opened through
+ * the Explorer context menu (`ArrangeIt.exe "C:\Some\Folder"`).
+ */
+export async function startupFolder(): Promise<string | null> {
+  if (!isTauri()) return null;
+  try {
+    return await invokeTauri<string | null>("startup_folder");
+  } catch {
+    return null;
+  }
+}
+
 export async function scanFolder(path: string, recursive = true, hash = false): Promise<ScanResult> {
   const started = performance.now();
   if (isTauri()) {

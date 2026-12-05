@@ -605,7 +605,36 @@ export function projectKey(file: AppFile): string {
     .slice(0, 42);
 }
 
+/**
+ * A date written into the file name — `2026-05-15`, `20260515`, `IMG_20240512`,
+ * `PXL_20240512_183000`, `Screenshot 2024-05-12 at 10.22.31`.
+ *
+ * Cameras, phones and scanners put the *shoot* date in the name; the modified
+ * stamp is usually the day the files were copied off the card, which is exactly
+ * the wrong day for a session folder. Names win when they carry a real date.
+ */
+const NAME_DATE_PATTERNS: RegExp[] = [
+  /(?:^|[^0-9])((?:19|20)\d{2})[-_.](0[1-9]|1[0-2])[-_.](0[1-9]|[12]\d|3[01])(?:[^0-9]|$)/,
+  /(?:^|[^0-9])((?:19|20)\d{2})(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])(?:[^0-9]|$)/,
+];
+
+export function dateFromName(name: string): string | null {
+  for (const pattern of NAME_DATE_PATTERNS) {
+    const hit = pattern.exec(name);
+    if (!hit) continue;
+    const year = Number(hit[1]);
+    const month = Number(hit[2]);
+    const day = Number(hit[3]);
+    if (year < 1970 || year > 2100) continue;
+    return `${year}-${`${month}`.padStart(2, "0")}-${`${day}`.padStart(2, "0")}`;
+  }
+  return null;
+}
+
+/** The day a file belongs to: its name if it carries one, else its stamp. */
 export function isoDate(file: AppFile): string {
+  const fromName = dateFromName(file.name);
+  if (fromName) return fromName;
   const date = new Date(file.modified);
   if (Number.isNaN(date.getTime())) return "";
   const month = `${date.getMonth() + 1}`.padStart(2, "0");
@@ -614,6 +643,9 @@ export function isoDate(file: AppFile): string {
 }
 
 export function yearOf(file: AppFile): number {
+  const day = isoDate(file);
+  const fromDay = Number(day.slice(0, 4));
+  if (Number.isFinite(fromDay) && fromDay > 1970) return fromDay;
   const year = new Date(file.modified).getFullYear();
   return Number.isFinite(year) ? year : new Date().getFullYear();
 }

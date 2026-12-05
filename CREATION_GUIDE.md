@@ -146,6 +146,21 @@ This is the heart of the app and it contains **zero I/O**.
 - `DuplicateGroup`, `DuplicateOptions`, `RenameOptions`, `RenameRow`, `FolderStyle`,
   `StyleStep`, `LogEntry`, `UndoRecord`.
 
+`memory.ts`
+
+Where the planner learns your taste. After a **real** move the destination of each file is
+remembered by extension (`ext:wav`), without the numeric prefix (`03_Bounces & Mixes` →
+`bounces & mixes`). Two moves in the same direction make a habit; a contrary move erodes the
+old count instead of replacing it, so one odd placement cannot rewrite it. A habit is only
+ever applied to a folder the chosen structure already has — memory can suggest, never invent.
+`smartPlan(files, options, habits)` reports what it used in `report.habits`, and the Smart panel
+shows the count with a **Forget** button. The store is `localStorage["arrangeit.habits"]`,
+capped at 400 entries.
+
+Dates: `dateFromName()` reads `2024-05-12`, `20240512`, `IMG_20240512_113000` and
+`Screenshot 2024-05-12 at 10.22.31`; `isoDate()` prefers a name date over the modified stamp,
+because the stamp is usually the day the files were copied off the card.
+
 `engine.ts`
 
 | Function | Contract |
@@ -374,6 +389,21 @@ That writes `src-tauri/icons/*` (`32x32.png`, `128x128.png`, `128x128@2x.png`, `
 `icon.icns`, the Windows Store logos), `docs/icon.png`, the light/dark lockups in
 `docs/brand/`, and the web copies in `public/`. The `.ico` is written by hand: Windows only
 honours PNG-compressed entries at 256 px, so 16–128 must be 32-bit DIBs.
+
+> **The icon lives in three places and all three must agree.** The `.ico` on disk, the resource
+> `tauri-build` embeds into the `.exe`, and the copy Explorer keeps in its cache. `build.rs`
+> prints `cargo:rerun-if-changed` for `icons/icon.ico`, `icons/icon.png` and `tauri.conf.json`,
+> so a cached `target/` cannot ship yesterday's artwork inside a new installer; the CI step
+> *Verify the exe carries the new icon* extracts the icon from the built executable and fails
+> the build if it is still the old violet monogram. `src-tauri/nsis/hooks.nsh` then runs
+> `SHChangeNotify` + `ie4uinit.exe -show` after install, and `nsis.installerIcon` /
+> `uninstallerIcon` point at the same file.
+
+`src-tauri/nsis/hooks.nsh` also registers the Explorer context menu (`Directory\shell\ArrangeIt`
+and `Directory\Background\shell\ArrangeIt`). The app reads that folder from its own command
+line: `launch_folder()` in `lib.rs` takes the first argument that is a directory, stores it in
+managed state, and `startup_folder` hands it to the UI, which prefers it over last session's
+folder.
 
 ---
 

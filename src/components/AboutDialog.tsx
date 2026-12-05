@@ -2,7 +2,7 @@ import { useEffect, useRef } from "react";
 import { Icon } from "./Icon";
 import { Badge } from "./ui";
 
-export const APP_VERSION = "1.8.0";
+export const APP_VERSION = "1.9.0";
 
 const SHORTCUTS: { keys: string; label: string }[] = [
   { keys: "Ctrl + K", label: "Command palette" },

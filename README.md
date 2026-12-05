@@ -11,8 +11,8 @@ Built with **Rust + Tauri 2** for the filesystem work and **React + TypeScript**
   <img src="./docs/brand/lockup-light.png" width="158" align="right" alt="ArrangeIt" />
 </picture>
 
-> ### ⬇ [Download ArrangeIt 1.8.0 for Windows (x64)](https://github.com/mubareksam/Arrangeit/releases/download/v1.8.0/ArrangeIt_1.8.0_x64-setup.exe)
-> Run `ArrangeIt_1.8.0_x64-setup.exe` — no Rust, Node or other tooling required.
+> ### ⬇ [Download ArrangeIt 1.9.0 for Windows (x64)](https://github.com/mubareksam/Arrangeit/releases/download/v1.9.0/ArrangeIt_1.9.0_x64-setup.exe)
+> Run `ArrangeIt_1.9.0_x64-setup.exe` — no Rust, Node or other tooling required.
 > Already on an older version? Just run it: the installer upgrades in place (same app id +
 > install folder), so you never end up with two copies.
 > The build is unsigned, so SmartScreen may ask for **More info → Run anyway**.
@@ -24,6 +24,37 @@ Built with **Rust + Tauri 2** for the filesystem work and **React + TypeScript**
  └───────────────┴────────────────────────────────────────────┴────────────────┘
     Ctrl+K opens the command palette from anywhere.
 ```
+
+## What's new in 1.9.0 — the icon Windows actually draws, and memory
+
+**The old logo on the taskbar is fixed at the source.** Two separate causes, both closed:
+
+- **The executable could keep the previous artwork.** The icon is compiled into the Windows
+  resource by `tauri-build`, and Cargo only re-ran that step when it felt like it — so a cached
+  `target/` (CI, or any local rebuild after a rebrand) produced a fresh 1.8.0 installer that still
+  carried the old monogram inside the `.exe`. `src-tauri/build.rs` now tracks `icons/icon.ico`,
+  `icons/icon.png` and `tauri.conf.json`, and the CI build **fails** if the executable's icon is
+  not the new deep-blue mark.
+- **Explorer kept serving the cached icon.** The installer hooks (`src-tauri/nsis/hooks.nsh`) run
+  `SHChangeNotify` for the install directory and the associations, then `ie4uinit.exe -show`, so
+  the desktop shortcut, Start-menu entry and taskbar pick up the new mark on install. Already
+  pinned? Unpin and re-pin once, or press <kbd>Ctrl</kbd>+<kbd>K</kbd> → **Refresh Windows icons**.
+
+**Right-click any folder → "Arrange with ArrangeIt".** The installer registers a context-menu
+entry for folders and for the folder background; ArrangeIt now reads the folder from its own
+command line and opens straight into it.
+
+**It learns where you put things.** Rules get a folder 80 % right and 100 % wrong about taste, so
+the planner now remembers the destinations you actually choose. Two moves in the same direction
+make a habit; a habit is only ever applied to a folder the chosen structure already has, so it can
+never invent a destination. The Smart panel lists how many files followed a habit — with a
+**Forget** button. Nothing leaves the machine; the whole store is a few hundred bytes of
+`localStorage`.
+
+**Folders follow the day the file was made, not the day it was copied.** Camera and screenshot
+names carry the real date (`IMG_20240512_113000`, `Screenshot 2024-05-12 at 10.22.31`,
+`scan 2023.11.02 001`), while the modified stamp is usually the copy-to-disk date. Dated structures
+and photo sessions now prefer the name, and fall back to the stamp when the name has no date.
 
 ## What's new in 1.8.0 — the new mark, everywhere
 
@@ -237,7 +268,7 @@ Desktop app (needs Rust 1.77+ and `cargo install tauri-cli@^2`):
 ```bash
 cargo tauri dev
 npm run icons        # regenerate every icon from the vector master
-cargo tauri build    # → src-tauri/target/release/bundle/nsis/ArrangeIt_1.8.0_x64-setup.exe
+cargo tauri build    # → src-tauri/target/release/bundle/nsis/ArrangeIt_1.9.0_x64-setup.exe
 ```
 
 ## How it works

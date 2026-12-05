@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { humanBytes } from "../../lib/organizer/engine";
 import {
   PROFESSIONS,
@@ -13,6 +13,7 @@ import {
   type TemplateStyle,
 } from "../../lib/organizer/structures";
 import { smartPlan } from "../../lib/organizer/smart";
+import { forgetHabits } from "../../lib/organizer/memory";
 import {
   DEFAULT_SIZE_RANGES,
   DEFAULT_SMART_OPTIONS,
@@ -173,9 +174,13 @@ export function ArrangeTab({
 
   /* ---- smart ---- */
 
+  // Habits live outside React state; the tick is what forces a re-plan after
+  // "Forget" (and keeps the memo honest).
+  const [habitTick, setHabitTick] = useState(0);
   const smart = useMemo(
     () => (rule.mode === "smart" ? smartPlan(files, rule.smart ?? DEFAULT_SMART_OPTIONS) : null),
-    [files, rule.mode, rule.smart],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [files, rule.mode, rule.smart, habitTick],
   );
   const smartOptions = rule.smart ?? DEFAULT_SMART_OPTIONS;
 
@@ -281,6 +286,29 @@ export function ArrangeTab({
                 </span>
               ))}
             </div>
+
+            {smart.report.habits.length > 0 ? (
+              <div className="smart-kept smart-habits">
+                <span className="label">
+                  <Icon name="star" size={11} /> Your habits
+                </span>
+                <span className="hint ellipsis">
+                  {smart.report.habits.length} file{smart.report.habits.length === 1 ? "" : "s"} filed where you usually
+                  put them — {[...new Set(smart.report.habits.map((habit) => habit.folder))].slice(0, 2).join(", ")}
+                </span>
+                <span className="spacer" />
+                <button
+                  className="chip"
+                  title="Forget every remembered destination — the rules take over again"
+                  onClick={() => {
+                    forgetHabits();
+                    setHabitTick((tick) => tick + 1);
+                  }}
+                >
+                  Forget
+                </button>
+              </div>
+            ) : null}
 
             <KeptRow bundles={smart.report.keptTogether} />
 

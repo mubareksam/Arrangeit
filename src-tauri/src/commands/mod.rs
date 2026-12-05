@@ -3,6 +3,7 @@ pub mod duplicates;
 pub mod rename;
 pub mod scan;
 pub mod shell;
+pub mod startup;
 pub mod style;
 
 pub use arrange::{execute_arrange, revert_files, ArrangeItem, ArrangeOutcome, RevertOutcome};
@@ -13,4 +14,5 @@ pub use scan::{
     HashEntry, ScanResult, Signature,
 };
 pub use shell::{refresh_shell, reveal_in_explorer, write_text_file};
+pub use startup::{remember_launch_folder, startup_folder};
 pub use style::{apply_folder_style, reset_folder_style, toggle_desktop_ini, StyleOutcome};
