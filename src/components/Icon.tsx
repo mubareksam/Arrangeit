@@ -39,9 +39,16 @@ export type IconName =
   | "palette"
   | "command"
   | "scan"
-  | "layers";
+  | "layers"
+  | "link";
 
 const S: Record<IconName, ReactNode> = {
+  link: (
+    <>
+      <path d="M10 13a4 4 0 006 .5l2-2a4 4 0 00-5.7-5.7l-1.1 1.1" />
+      <path d="M14 11a4 4 0 00-6-.5l-2 2A4 4 0 0011.7 18l1.1-1.1" />
+    </>
+  ),
   sort: <path d="M7 4v16M7 4L4 7M7 4l3 3M17 20V4M17 20l-3-3M17 20l3-3" />,
   duplicate: (
     <>

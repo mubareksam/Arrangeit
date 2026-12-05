@@ -18,6 +18,16 @@
  */
 
 import {
+  PROGRAM_EXTS,
+  PROGRAM_LEAF,
+  applyCompanions,
+  familyKey,
+  findCompanions,
+  isProgramArtifact,
+  isSourceFile,
+  type CompanionIndex,
+} from "./companions";
+import {
   PROFESSION_BY_ID,
   PROFESSIONS,
   isoDate,
@@ -50,6 +60,18 @@ export interface SmartDiscipline {
   share: number;
 }
 
+/** A set of files pinned to one folder because they only work together. */
+export interface SmartKept {
+  id: string;
+  label: string;
+  folder: string;
+  files: number;
+  reason: string;
+  kind: string;
+  /** The bundle contains a file you can actually launch. */
+  runnable: boolean;
+}
+
 export interface SmartReport {
   headline: string;
   confidence: number;
@@ -57,6 +79,8 @@ export interface SmartReport {
   disciplines: SmartDiscipline[];
   projects: { name: string; files: number }[];
   groups: SmartGroup[];
+  /** Programs, sidecars and split archives kept in one folder. */
+  keptTogether: SmartKept[];
   notes: string[];
   folders: number;
 }
@@ -76,6 +100,7 @@ const GENERIC_ROLES: RoleRule[] = [
   { folder: "Images", kinds: ["image"] },
   { folder: "Video", kinds: ["video"] },
   { folder: "Audio", kinds: ["audio"] },
+  { folder: PROGRAM_LEAF, exts: PROGRAM_EXTS },
   { folder: "Archives", exts: ["zip", "rar", "7z", "tar", "gz", "iso"] },
   { folder: "Code", kinds: ["code"] },
 ];
@@ -94,15 +119,45 @@ const INSTALLER_EXTS = ["exe", "msi", "msix", "appx", "dmg", "pkg", "zip", "rar"
  * A bare file kind (any picture whatsoever) counts for nothing on its own —
  * that is what made every folder look "mixed" before.
  */
-function evidence(file: AppFile, profession: Profession): number {
+function evidence(file: AppFile, profession: Profession, compiled?: Set<string>): number {
   if (profession.id === "general") return 0.2;
   const role = matchRole(profession, file);
   let value = 0;
   if (profession.strong.includes(file.ext)) value = 3;
   else if (profession.detect.includes(file.ext)) value = 1.5;
   if (role.via === "keyword") value = Math.max(value, 2.5);
+  // An .exe/.obj/.pdb whose name matches a source file in the same folder is
+  // proof that this is a code project — even when the sources are all .c/.h,
+  // which no other rule would call "signature".
+  if (
+    profession.id === "coder" &&
+    compiled?.has(familyKey(file)) &&
+    isProgramArtifact(file) &&
+    !isSourceFile(file)
+  ) {
+    value = 3;
+  }
   if (value > 0 && profession.kinds.includes(file.kind)) value += 0.4;
   return value;
+}
+
+/**
+ * Name families that have both a source file and a build artefact: the
+ * "some code compiles into its own exe/obj" signal.
+ */
+function compiledFamilies(files: AppFile[]): Set<string> {
+  const sources = new Set<string>();
+  for (const file of files) {
+    if (isSourceFile(file)) sources.add(familyKey(file));
+  }
+  const compiled = new Set<string>();
+  if (sources.size === 0) return compiled;
+  for (const file of files) {
+    if (!isProgramArtifact(file) || isSourceFile(file)) continue;
+    const key = familyKey(file);
+    if (sources.has(key)) compiled.add(key);
+  }
+  return compiled;
 }
 
 const scoreFile = evidence;
@@ -130,7 +185,11 @@ function genericRole(file: AppFile): RoleRule {
 function bestRole(profession: Profession, file: AppFile): RoleRule {
   if (profession.id === "general") return genericRole(file);
   const role = matchRole(profession, file);
-  return profession.roles.find((entry) => entry.folder === role.folder) ?? { folder: profession.fallback };
+  const known = profession.roles.find((entry) => entry.folder === role.folder);
+  if (known) return known;
+  // Compilers leave binaries in folders that have no role for them.
+  if (isProgramArtifact(file)) return { folder: PROGRAM_LEAF };
+  return { folder: profession.fallback };
 }
 
 function deliverableRole(profession: Profession): string | null {
@@ -140,6 +199,7 @@ function deliverableRole(profession: Profession): string | null {
 
 function roleRank(profession: Profession): (leaf: string) => number | null {
   return (leaf: string) => {
+    if (leaf === PROGRAM_LEAF) return 95;
     if (leaf === "Screenshots") return 96;
     if (leaf === "Installers") return 97;
     if (profession.id === "general") {
@@ -152,10 +212,17 @@ function roleRank(profession: Profession): (leaf: string) => number | null {
   };
 }
 
-/** Files whose names share a stem become a project folder. */
-function detectProjects(files: AppFile[]): Map<string, number> {
+/**
+ * Files whose names share a stem become a project folder.
+ *
+ * Files that belong to a program bundle are skipped: `Game.exe`, `Game.ini` and
+ * `Game.pdb` are one program, not a project called "Game", and wrapping them in
+ * a folder of their own name only hides them from the rest of the plan.
+ */
+function detectProjects(files: AppFile[], skip: Set<string>): Map<string, number> {
   const counts = new Map<string, number>();
   for (const file of files) {
+    if (skip.has(file.id)) continue;
     const key = projectKey(file);
     if (!key || key.length < 3 || isNoiseStem(file.name)) continue;
     counts.set(key, (counts.get(key) ?? 0) + 1);
@@ -181,11 +248,15 @@ export function smartPlan(files: AppFile[], options: SmartOptions): SmartPlan {
         disciplines: [],
         projects: [],
         groups: [],
+        keptTogether: [],
         notes: [],
         folders: 0,
       },
     };
   }
+
+  const companions: CompanionIndex = options.keepTogether ? findCompanions(files) : { links: [], byFile: new Map() };
+  const compiled = compiledFamilies(files);
 
   /* ---- 1. which disciplines are genuinely present ----------------- */
 
@@ -194,17 +265,18 @@ export function smartPlan(files: AppFile[], options: SmartOptions): SmartPlan {
       let total = 0;
       let count = 0;
       for (const file of files) {
-        const value = evidence(file, profession);
+        const value = evidence(file, profession, compiled);
         if (value >= 1.5) {
           total += value;
           count += 1;
         }
       }
+      const built = profession.id === "coder" ? compiled.size : 0;
       return {
         profession,
         total,
         count,
-        signature: signatureCount(files, profession),
+        signature: signatureCount(files, profession) + built,
         keywords: keywordCount(files, profession),
       };
     })
@@ -220,13 +292,16 @@ export function smartPlan(files: AppFile[], options: SmartOptions): SmartPlan {
   if (top && confident) {
     chosen.push(top.profession);
     if (options.splitDisciplines) {
-      for (const candidate of scored.slice(1, 3)) {
+      // Up to four disciplines, each with real signature evidence behind it.
+      // Mixed studios are rarely just two things: graphics + motion + a little
+      // code in one folder is normal.
+      for (const candidate of scored.slice(1, 4)) {
         const second = candidate;
         const qualifies =
-          second.count >= 4 &&
+          second.count >= 3 &&
           second.count >= files.length * 0.15 &&
           second.signature >= 1 &&
-          (second.signature >= 2 || second.count >= top.count * 0.5);
+          (second.signature >= 2 || second.count >= top.count * 0.35);
         if (qualifies) chosen.push(second.profession);
       }
     }
@@ -236,7 +311,8 @@ export function smartPlan(files: AppFile[], options: SmartOptions): SmartPlan {
 
   /* ---- 2. project + year signals ---------------------------------- */
 
-  const projectCounts = options.projectFolders ? detectProjects(files) : new Map<string, number>();
+  const companionIds = new Set(companions.byFile.keys());
+  const projectCounts = options.projectFolders ? detectProjects(files, companionIds) : new Map<string, number>();
   const years = new Set(files.map((file) => yearOf(file)));
   const useYears = options.yearArchive && years.size >= 2;
 
@@ -250,14 +326,17 @@ export function smartPlan(files: AppFile[], options: SmartOptions): SmartPlan {
     let owner = primary;
     let best = -1;
     for (const candidate of chosen) {
-      const score = scoreFile(file, candidate);
+      // Signature evidence decides; a plain role match (a .aep in a designer
+      // structure) is worth a nudge so the file follows its own discipline.
+      const fit = matchRole(candidate, file).via === "fallback" ? 0 : 0.5;
+      const score = scoreFile(file, candidate, compiled) + fit;
       if (score > best) {
         best = score;
         owner = candidate;
       }
     }
-    // No evidence at all never invents a discipline folder.
-    if (best < 1.5) owner = primary;
+    // No signal at all never invents a discipline folder.
+    if (best <= 0) owner = primary;
     ownerByFile.set(file.id, owner);
 
     const role = bestRole(owner, file);
@@ -320,7 +399,29 @@ export function smartPlan(files: AppFile[], options: SmartOptions): SmartPlan {
     disciplineFiles.set(owner.id, (disciplineFiles.get(owner.id) ?? 0) + 1);
   }
 
-  /* ---- 4. number the role folders --------------------------------- */
+  /* ---- 4. keep programs with the files they need ------------------- */
+
+  const kept: SmartKept[] = [];
+  const keptAnchor = new Map<string, string>();
+  if (options.keepTogether && companions.links.length > 0) {
+    // The reason already names the anchor: "runs with tool.exe".
+    const applied = applyCompanions(folders, companions, (fileId, link) => reasons.set(fileId, link.reason));
+    for (const application of applied) {
+      keptAnchor.set(application.link.id, application.link.anchor);
+      kept.push({
+        id: application.link.id,
+        label: application.link.label,
+        folder: folders.get(application.link.anchor) ?? "",
+        files: application.link.members.length,
+        reason: application.link.reason,
+        kind: application.link.kind,
+        runnable: application.link.runnable,
+      });
+    }
+    kept.sort((a, b) => b.files - a.files || a.label.localeCompare(b.label));
+  }
+
+  /* ---- 5. number the role folders --------------------------------- */
 
   const rankByFolder = new Map<string, number>();
   for (const file of files) {
@@ -338,7 +439,7 @@ export function smartPlan(files: AppFile[], options: SmartOptions): SmartPlan {
     return rank === undefined ? null : rank;
   });
 
-  /* ---- 5. report --------------------------------------------------- */
+  /* ---- 6. report --------------------------------------------------- */
 
   const byFolder = new Map<string, { files: number; bytes: number; samples: string[]; reasons: string[] }>();
   for (const file of files) {
@@ -350,6 +451,8 @@ export function smartPlan(files: AppFile[], options: SmartOptions): SmartPlan {
     entry.reasons.push(reasons.get(file.id) ?? "");
     byFolder.set(folder, entry);
   }
+
+  for (const entry of kept) entry.folder = folders.get(keptAnchor.get(entry.id) ?? "") ?? entry.folder;
 
   const groups: SmartGroup[] = [...byFolder.entries()]
     .map(([folder, entry]) => {
@@ -395,6 +498,19 @@ export function smartPlan(files: AppFile[], options: SmartOptions): SmartPlan {
   if ([...byFolder.keys()].some((key) => key.endsWith("Screenshots"))) {
     notes.push("Screenshots are pulled out of the real work.");
   }
+  if (kept.length > 0) {
+    const programs = kept.filter((entry) => entry.runnable);
+    if (programs.length > 0) {
+      const parts = programs.reduce((sum, entry) => sum + entry.files - 1, 0);
+      notes.push(
+        `${programs.length} program${programs.length === 1 ? "" : "s"} kept with ${parts} dependent file${parts === 1 ? "" : "s"} (${programs[0].label}) — nothing that runs loses its parts.`,
+      );
+    }
+    const others = kept.length - programs.length;
+    if (others > 0) {
+      notes.push(`${others} sidecar / split-archive set${others === 1 ? "" : "s"} kept beside the file it belongs to.`);
+    }
+  }
 
   return {
     folders,
@@ -409,6 +525,7 @@ export function smartPlan(files: AppFile[], options: SmartOptions): SmartPlan {
       disciplines,
       projects: [...projects.entries()].map(([name, count]) => ({ name, files: count })).sort((a, b) => b.files - a.files),
       groups,
+      keptTogether: kept,
       notes,
       folders: byFolder.size,
     },

@@ -71,6 +71,12 @@ const SEEDS: Seed[] = [
   // ---- code ---------------------------------------------------------
   ["engine.ts", "Projects", 18_432, "2025-02-09T10:10:00", { textPreview: "export function arrangePreview(files, rule) {\n  return files.map(...)\n}" }],
   ["App.tsx", "Projects", 42_048, "2025-02-09T11:22:00"],
+  // A compiled program: these artefacts only work while they sit together.
+  ["tool.c", "Projects", 12_288, "2025-02-09T12:00:00"],
+  ["tool.obj", "Projects", 86_016, "2025-02-09T12:01:00"],
+  ["tool.pdb", "Projects", 348_160, "2025-02-09T12:01:00"],
+  ["tool.exe", "Projects", 1_240_576, "2025-02-09T12:01:30"],
+  ["SDL2.dll", "Projects", 2_187_264, "2024-03-02T09:00:00"],
   ["installer.msi", "Downloads", 84_000_000, "2024-09-19T16:00:00"],
 ];
 

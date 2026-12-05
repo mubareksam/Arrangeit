@@ -25,6 +25,7 @@
  *  2. A role only exists if a file lands in it — empty folders are never created.
  */
 
+import { PROGRAM_EXTS, PROGRAM_LEAF, applyCompanions, findCompanions, isProgramArtifact } from "./companions";
 import type { AppFile, FileKind } from "./types";
 
 export type ProfessionId =
@@ -216,17 +217,22 @@ export const PROFESSIONS: Profession[] = [
     icon: "code",
     discipline: "Code",
     detect: ["ts", "tsx", "js", "jsx", "rs", "py", "go", "java", "cs", "rb", "php", "c", "cpp", "h", "sql", "sh", "vue", "svelte"],
-    strong: ["rs", "tsx", "go", "java", "cs", "vue", "svelte"],
+    strong: ["rs", "tsx", "go", "java", "cs", "py", "c", "cc", "cpp", "vue", "svelte"],
     kinds: ["code", "document"],
     fallback: "Other",
     roles: [
       { folder: "Tests", keywords: ["test", "spec", "fixture", "mock", "e2e"] },
       { folder: "Docs", exts: ["md", "txt", "pdf", "rst"], keywords: ["readme", "changelog", "license", "contributing"] },
       { folder: "Config", exts: ["json", "yml", "yaml", "toml", "ini", "env", "lock", "conf"], keywords: ["dockerfile", "makefile", ".gitignore"] },
+      { folder: "Logs", exts: ["log", "err", "trace"] },
       { folder: "Scripts", exts: ["sh", "ps1", "bat", "cmd", "py"] },
       { folder: "Assets", exts: ["png", "jpg", "jpeg", "svg", "gif", "webp", "woff", "woff2", "ttf", "mp4"] },
       { folder: "Source", exts: ["ts", "tsx", "js", "jsx", "rs", "go", "java", "cs", "rb", "php", "c", "cpp", "h", "css", "html", "vue", "svelte", "sql", "kt", "swift"] },
-      { folder: "Build", exts: ARCHIVE, keywords: ["dist", "build", "bundle", "release"] },
+      // Build output is one folder on purpose: the .exe needs its .dll, .pak and
+      // .runtimeconfig.json beside it to start, so the compiler artefacts stay
+      // with the binary instead of being sorted off by extension.
+      { folder: PROGRAM_LEAF, exts: PROGRAM_EXTS },
+      { folder: "Packages", exts: ARCHIVE },
     ],
   },
   {
@@ -529,6 +535,10 @@ export function matchRole(
 
 export function roleFor(profession: Profession, file: AppFile): RoleRule {
   const { folder } = matchRole(profession, file);
+  // Compilers and installers leave .exe/.obj/.dll files in folders that have no
+  // idea what to do with them. They get a real home instead of "Other" — and
+  // findCompanions() later keeps every part of the program in it.
+  if (folder === profession.fallback && isProgramArtifact(file)) return { folder: PROGRAM_LEAF };
   return profession.roles.find((role) => role.folder === folder) ?? { folder: profession.fallback };
 }
 
@@ -562,7 +572,7 @@ const VERSION_WORDS = new Set([
 
 /** Camera / messenger / OS noise that must never become a project name. */
 const NOISE_PREFIX =
-  /^(img|dsc|dscf|dscn|pict|pxl|mvi|vid|gopr|g\d{3}|gh\d{2}|dji|screenshot|screen[ -]?recording|whatsapp|telegram|received|untitled|new|audio|track|recording|take|voice[ -]?\d*|photo|image)[\s_-]*/i;
+  /^(img|dsc|dscf|dscn|pict|pxl|mvi|vid|gopr|g\d{3}|gh\d{2}|dji|screenshot|screen[ -]?recording|whatsapp|telegram|received|untitled|new|audio|track|recording|take|voice[ -]?\d*|photo|image|main|index|program|setup|install)[\s_-]*/i;
 
 export function isNoiseStem(name: string): boolean {
   const base = name.replace(/\.[^.]+$/, "");
@@ -689,12 +699,24 @@ export interface StructureGroup {
   reason: string;
 }
 
+export interface StructureKept {
+  id: string;
+  label: string;
+  folder: string;
+  files: number;
+  reason: string;
+  /** The bundle contains something you can launch. */
+  runnable: boolean;
+}
+
 export interface StructurePlan {
   /** file id → relative folder, already numbered. */
   folders: Map<string, string>;
   groups: StructureGroup[];
   /** Numeric template style, so the UI can explain what it did. */
   style: TemplateStyle;
+  /** Bundles that were pinned together so a program still runs. */
+  kept: StructureKept[];
 }
 
 /** The plan for a persona structure: every file's folder, numbered and counted. */
@@ -702,41 +724,73 @@ export function structurePlan(files: AppFile[], structureId: string): StructureP
   const template = templateById(structureId);
   const profession = PROFESSION_BY_ID[template.profession];
   const folders = new Map<string, string>();
-  const reasons = new Map<string, string>();
+  const fileReasons = new Map<string, string>();
 
   for (const file of files) {
-    const folder = folderForStructure(file, structureId);
-    folders.set(file.id, folder);
+    folders.set(file.id, folderForStructure(file, structureId));
     const role = roleFor(profession, file);
     const lower = file.name.toLowerCase();
     if (template.style === "project" || template.style === "project-role") {
       const project = projectKey(file);
-      reasons.set(folder, project ? `project “${project}”` : "project name not clear from the file name");
+      fileReasons.set(file.id, project ? `project “${project}”` : "project name not clear from the file name");
     } else {
       const hit = role.keywords?.find((keyword) => lower.includes(keyword));
       const exts = role.exts?.slice(0, 2).join(", ");
-      reasons.set(folder, hit ? `“${hit}” in the name` : exts ? `${exts} file` : `${file.kind} file`);
+      fileReasons.set(file.id, hit ? `“${hit}” in the name` : exts ? `${exts} file` : `${file.kind} file`);
     }
   }
 
+  // Programs are pinned before numbering, so a .dll or .obj that the role rules
+  // would have filed elsewhere follows its .exe instead.
+  const applied = applyCompanions(folders, findCompanions(files), (fileId, link) =>
+    fileReasons.set(fileId, link.reason),
+  );
+
   numberRoleFolders(folders, (_parent, leaf) => {
+    if (leaf === PROGRAM_LEAF) return 95;
     const index = profession.roles.findIndex((role) => role.folder === leaf);
     if (index >= 0) return index;
     return leaf === profession.fallback ? 98 : null;
   });
 
   const groups = new Map<string, StructureGroup>();
+  const reasonCounts = new Map<string, Map<string, number>>();
   for (const file of files) {
     const folder = folders.get(file.id) ?? "Other";
-    const entry = groups.get(folder) ?? { folder, files: 0, bytes: 0, reason: reasons.get(folder) ?? "matched by type" };
+    const entry = groups.get(folder) ?? { folder, files: 0, bytes: 0, reason: "matched by type" };
     entry.files += 1;
     entry.bytes += file.size;
     groups.set(folder, entry);
+    const counts = reasonCounts.get(folder) ?? new Map<string, number>();
+    const reason = fileReasons.get(file.id) ?? "matched by type";
+    counts.set(reason, (counts.get(reason) ?? 0) + 1);
+    reasonCounts.set(folder, counts);
   }
+  for (const [folder, counts] of reasonCounts) {
+    const top = [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0];
+    const entry = groups.get(folder);
+    if (entry && top) entry.reason = top;
+  }
+
+  const kept: StructureKept[] = applied
+    .filter((application) => application.link.members.length > 1)
+    .map((application) => {
+      const folder = folders.get(application.link.anchor) ?? "";
+      return {
+        id: application.link.id,
+        label: application.link.label,
+        folder,
+        files: application.link.members.length,
+        reason: application.link.reason,
+        runnable: application.link.runnable,
+      };
+    })
+    .sort((a, b) => b.files - a.files || a.label.localeCompare(b.label));
 
   return {
     folders,
     style: template.style,
+    kept,
     groups: [...groups.values()].sort((a, b) => a.folder.localeCompare(b.folder, undefined, { numeric: true })),
   };
 }
@@ -777,7 +831,7 @@ export function detectProfession(files: AppFile[]): ProfessionGuess {
     .filter((entry) => entry.matched > 0)
     .sort((a, b) => b.matched - a.matched);
 
-  if (scored.length === 0 || scored[0].matched < 4) {
+  if (scored.length === 0 || scored[0].matched < 3) {
     return {
       profession: PROFESSION_BY_ID.general,
       confidence: 0,

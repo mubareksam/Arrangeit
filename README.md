@@ -8,8 +8,8 @@ Built with **Rust + Tauri 2** for the filesystem work and **React + TypeScript**
 
 <img src="./docs/icon.png" width="88" align="right" alt="" />
 
-> ### ⬇ [Download ArrangeIt 1.6.0 for Windows (x64)](https://github.com/mubareksam/Arrangeit/releases/download/v1.6.0/ArrangeIt_1.6.0_x64-setup.exe)
-> Run `ArrangeIt_1.6.0_x64-setup.exe` — no Rust, Node or other tooling required.
+> ### ⬇ [Download ArrangeIt 1.7.0 for Windows (x64)](https://github.com/mubareksam/Arrangeit/releases/download/v1.7.0/ArrangeIt_1.7.0_x64-setup.exe)
+> Run `ArrangeIt_1.7.0_x64-setup.exe` — no Rust, Node or other tooling required.
 > Already on an older version? Just run it: the installer upgrades in place (same app id +
 > install folder), so you never end up with two copies.
 > The build is unsigned, so SmartScreen may ask for **More info → Run anyway**.
@@ -21,6 +21,32 @@ Built with **Rust + Tauri 2** for the filesystem work and **React + TypeScript**
  └───────────────┴────────────────────────────────────────────┴────────────────┘
     Ctrl+K opens the command palette from anywhere.
 ```
+
+## What's new in 1.7.0 — the program and its parts move together
+
+**Files that only work together now stay together.** Sorting by type used to break builds:
+the `.exe` went to one folder, its `.dll` to another and its `.obj` to a third — and the program
+stopped running. ArrangeIt reads the *names*, not just the extensions, to find each program's
+set and gives the whole set one destination, anchored on the file you actually launch.
+
+| What it recognises | What it does |
+| --- | --- |
+| `tool.exe` + `tool.dll` + `tool.pdb` + `tool.obj` + `tool.ilk` + `tool.lib` | one `Programs & Builds` folder |
+| `.NET` satellites — `app.deps.json`, `app.runtimeconfig.json`, `app.dll.config` | follow `app.exe` |
+| loose runtime files — `SDL2.dll`, `data.pak`, `assets.bundle`, `game.resources` | join the program they serve (when there is exactly one) |
+| `tool.py` + `tool.pyc` | the generated file stays with its source |
+| photo `.xmp` / `.aae`, Unity `.meta`, Reaper `.reapeaks`, Ableton `.asd` | sidecars follow their file |
+| `backup.zip` + `.z01` + `.z02`, `data.part1.rar` + `.part2.rar` | split archives travel as one |
+| `.exe`/`.obj` whose name matches a source file in the folder | enough proof to call the folder *code* |
+
+Nothing moves silently: the panel lists every pinned set as **Kept together** with the reason
+("runs with tool.exe") and its destination, and a new **Keep programs together** switch turns the
+behaviour off if you want a plain type sort. The same pinning applies to Persona structures, so
+even a dated or per-project layout never separates a program from its parts.
+
+Developers also get the folders a repository really uses — `Programs & Builds`, `Packages`,
+`Logs` — and a folder of `.c`/`.cpp`/`.py`/`.cs` files is detected as code even when the only
+signature is its own compiled output.
 
 ## What's new in 1.6.0 — Smart arrange, and structures that match real practice
 
@@ -188,7 +214,7 @@ Desktop app (needs Rust 1.77+ and `cargo install tauri-cli@^2`):
 ```bash
 cargo tauri dev
 npm run icons        # regenerate every icon from the vector master
-cargo tauri build    # → src-tauri/target/release/bundle/nsis/ArrangeIt_1.6.0_x64-setup.exe
+cargo tauri build    # → src-tauri/target/release/bundle/nsis/ArrangeIt_1.7.0_x64-setup.exe
 ```
 
 ## How it works
