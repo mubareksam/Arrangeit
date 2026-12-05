@@ -6,10 +6,13 @@ Built with **Rust + Tauri 2** for the filesystem work and **React + TypeScript**
 
 **Developed by [Qmer](https://github.com/mubareksam).**
 
-<img src="./docs/icon.png" width="88" align="right" alt="" />
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./docs/brand/lockup-dark.png" />
+  <img src="./docs/brand/lockup-light.png" width="158" align="right" alt="ArrangeIt" />
+</picture>
 
-> ### ⬇ [Download ArrangeIt 1.7.0 for Windows (x64)](https://github.com/mubareksam/Arrangeit/releases/download/v1.7.0/ArrangeIt_1.7.0_x64-setup.exe)
-> Run `ArrangeIt_1.7.0_x64-setup.exe` — no Rust, Node or other tooling required.
+> ### ⬇ [Download ArrangeIt 1.8.0 for Windows (x64)](https://github.com/mubareksam/Arrangeit/releases/download/v1.8.0/ArrangeIt_1.8.0_x64-setup.exe)
+> Run `ArrangeIt_1.8.0_x64-setup.exe` — no Rust, Node or other tooling required.
 > Already on an older version? Just run it: the installer upgrades in place (same app id +
 > install folder), so you never end up with two copies.
 > The build is unsigned, so SmartScreen may ask for **More info → Run anyway**.
@@ -21,6 +24,26 @@ Built with **Rust + Tauri 2** for the filesystem work and **React + TypeScript**
  └───────────────┴────────────────────────────────────────────┴────────────────┘
     Ctrl+K opens the command palette from anywhere.
 ```
+
+## What's new in 1.8.0 — the new mark, everywhere
+
+The **stacked-chevron mark** replaces the old `A` monogram: three chevrons rising into a peak,
+a cyan-to-royal-blue gradient, and a white counter in the middle that reads as an `A` and as a
+folder being tidied at the same time.
+
+- **One artwork, every surface.** The taskbar, Start menu, window, installer, README, browser tab
+  and the in-app header all render the same master. `public/brand/icon.png` is the header mark,
+  `src-tauri/icons/*` the shell icons, `docs/brand/lockup-*.png` the mark + wordmark.
+- **The wordmark is re-set from the designer's own letterforms.** The sheet spelled *ARRENGEIT*
+  (an `E` where the `A` belongs); `scripts/make-icon.mjs` now re-orders the designer's glyphs to
+  **ARRANGEIT** without redrawing a single stroke — so the mark and the letters stay in one voice.
+- **Light and dark lockups.** The README picks one with `<picture>`/`prefers-color-scheme`, and the
+  About dialog shows the dark lockup above the version badges.
+- **Small sizes stay legible.** The chevrons get a larger share of the tile at 48 px and below, and
+  the `.ico` keeps 32-bit **DIB** entries at 16/24/32/48/64/128 with PNG only at 256 — which is
+  what Explorer actually honours.
+- **Generated, never hand-edited:** `npm run brand` rebuilds every asset — 16 PNG sizes, the
+  `.ico`, the `.icns`, the lockups, the favicon — from `docs/brand/source/`.
 
 ## What's new in 1.7.0 — the program and its parts move together
 
@@ -214,7 +237,7 @@ Desktop app (needs Rust 1.77+ and `cargo install tauri-cli@^2`):
 ```bash
 cargo tauri dev
 npm run icons        # regenerate every icon from the vector master
-cargo tauri build    # → src-tauri/target/release/bundle/nsis/ArrangeIt_1.7.0_x64-setup.exe
+cargo tauri build    # → src-tauri/target/release/bundle/nsis/ArrangeIt_1.8.0_x64-setup.exe
 ```
 
 ## How it works

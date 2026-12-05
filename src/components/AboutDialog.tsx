@@ -1,9 +1,8 @@
 import { useEffect, useRef } from "react";
-import { BrandMark } from "./BrandMark";
 import { Icon } from "./Icon";
 import { Badge } from "./ui";
 
-export const APP_VERSION = "1.7.0";
+export const APP_VERSION = "1.8.0";
 
 const SHORTCUTS: { keys: string; label: string }[] = [
   { keys: "Ctrl + K", label: "Command palette" },
@@ -40,19 +39,15 @@ export function AboutDialog({ open, onClose }: { open: boolean; onClose: () => v
         onClick={(event) => event.stopPropagation()}
       >
         <div className="about-hero">
-          <span className="about-mark">
-            <BrandMark size={46} />
-          </span>
-          <div>
-            <h2 id="about-title" className="about-name">
-              ArrangeIt
-            </h2>
-            <p className="about-tag">Organise a messy folder in one pass — offline, reversible, and fast.</p>
-            <div className="row" style={{ gap: 6, marginTop: 6 }}>
-              <Badge tone="accent">v{APP_VERSION}</Badge>
-              <Badge>local only</Badge>
-              <Badge>Windows · Tauri</Badge>
-            </div>
+          <h2 id="about-title" className="sr-only">
+            ArrangeIt
+          </h2>
+          <img className="about-lockup" src="/brand/lockup-dark.png" alt="ArrangeIt" width={168} draggable={false} />
+          <p className="about-tag">Organise a messy folder in one pass — offline, reversible, and fast.</p>
+          <div className="row" style={{ gap: 6 }}>
+            <Badge tone="accent">v{APP_VERSION}</Badge>
+            <Badge>local only</Badge>
+            <Badge>Windows · Tauri</Badge>
           </div>
         </div>
 

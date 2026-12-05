@@ -1,7 +1,7 @@
 {
   "name": "arrangeit",
   "private": true,
-  "version": "1.7.0",
+  "version": "1.8.0",
   "type": "module",
   "description": "ArrangeIt \u2014 a fast, local-first file organizer for Windows (Tauri + Rust).",
   "scripts": {
@@ -11,7 +11,8 @@
     "tauri": "tauri",
     "tauri:dev": "tauri dev",
     "tauri:build": "tauri build",
-    "icons": "node scripts/make-icon.mjs"
+    "icons": "node scripts/make-icon.mjs",
+    "brand": "node scripts/make-icon.mjs"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.1.1",
