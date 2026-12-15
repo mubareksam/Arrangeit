@@ -22,9 +22,22 @@ export const THEMES: { id: string; label: string; chip: string }[] = [
   { id: "paper", label: "Paper", chip: "linear-gradient(140deg,#ffffff,#dbe4f0)" },
 ];
 
-function Crumbs({ root, demo, onPick }: { root: string; demo: boolean; onPick: () => void }) {
+function Crumbs({
+  root,
+  demo,
+  onOpen,
+  onPick,
+}: {
+  root: string;
+  demo: boolean;
+  onOpen: (path: string) => void;
+  onPick: () => void;
+}) {
   const parts = root ? root.split(/[\\/]+/).filter(Boolean) : [];
-  const shown = parts.slice(-2);
+  const separator = root.includes("\\") ? "\\" : "/";
+  const shown = parts.slice(-3);
+  const offset = parts.length - shown.length;
+  const pathAt = (index: number) => `${parts.slice(0, index + 1).join(separator)}${separator}`;
   return (
     <div className="crumbs">
       {parts.length === 0 ? (
@@ -33,15 +46,32 @@ function Crumbs({ root, demo, onPick }: { root: string; demo: boolean; onPick: (
         </button>
       ) : (
         <>
-          {parts.length > 2 ? <span className="crumb-sep">…</span> : null}
-          {shown.map((part, index) => (
-            <span key={`${part}-${index}`} className="row" style={{ gap: 2, minWidth: 0 }}>
-              {index > 0 ? <span className="crumb-sep">›</span> : null}
-              <button className={`crumb ${index === shown.length - 1 ? "last" : ""}`} onClick={onPick} title={root}>
-                {part}
-              </button>
-            </span>
-          ))}
+          {offset > 0 ? (
+            <button
+              className="crumb"
+              onClick={() => onOpen(pathAt(0))}
+              title={`Go to ${pathAt(0)}`}
+              aria-label="Go to the top folder"
+            >
+              …
+            </button>
+          ) : null}
+          {shown.map((part, index) => {
+            const absolute = index + offset;
+            const last = index === shown.length - 1;
+            return (
+              <span key={`${part}-${index}`} className="row" style={{ gap: 2, minWidth: 0 }}>
+                {index > 0 || offset > 0 ? <span className="crumb-sep">›</span> : null}
+                <button
+                  className={`crumb ${last ? "last" : ""}`}
+                  onClick={() => onOpen(pathAt(absolute))}
+                  title={last ? root : `Go to ${pathAt(absolute)}`}
+                >
+                  {part}
+                </button>
+              </span>
+            );
+          })}
         </>
       )}
     </div>
@@ -55,6 +85,7 @@ export function TopBar({
   root,
   demo,
   onPick,
+  onOpen,
   onScan,
   busy,
   theme,
@@ -72,6 +103,7 @@ export function TopBar({
   root: string;
   demo: boolean;
   onPick: () => void;
+  onOpen: (path: string) => void;
   onScan: () => void;
   busy: boolean;
   theme: string;
@@ -102,7 +134,11 @@ export function TopBar({
         <span className="brand-name">ArrangeIt</span>
       </button>
 
-      <Crumbs root={root} demo={demo} onPick={onPick} />
+      <Crumbs root={root} demo={demo} onPick={onPick} onOpen={onOpen} />
+
+      <button className="iconbtn bordered" onClick={onPick} title="Choose a folder (Ctrl+O)" aria-label="Choose a folder">
+        <Icon name="folder" size={14} />
+      </button>
 
       <button className="iconbtn bordered" onClick={onScan} disabled={busy} title="Rescan (F5)">
         {busy ? <Spinner /> : <Icon name="refresh" size={14} />}

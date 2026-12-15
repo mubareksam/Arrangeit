@@ -4,6 +4,16 @@ import { KIND_CONFIG, type AppFile, type FileKind } from "../lib/organizer/types
 import { Icon, KIND_ICON } from "./Icon";
 import { Empty, FileGlyph, Spinner, Toggle } from "./ui";
 
+export interface FolderRow {
+  name: string;
+  path: string;
+  /** Files directly inside, or null when the scan did not read them. */
+  files: number | null;
+  bytes: number;
+  /** Folders nested below this one. */
+  subfolders: number;
+}
+
 const ROW = 48;
 const OVERSCAN = 6;
 
@@ -23,8 +33,16 @@ export function FileList({
   autoPreview,
   onToggleAutoPreview,
   onFocusFile,
+  folders,
+  onOpenFolder,
+  canUp,
+  onUp,
 }: {
   files: AppFile[];
+  folders: FolderRow[];
+  onOpenFolder: (path: string) => void;
+  canUp: boolean;
+  onUp: () => void;
   selected: Set<string>;
   activeId: string | null;
   root: string;
@@ -56,14 +74,30 @@ export function FileList({
     return () => observer.disconnect();
   }, []);
 
-  const visible = useMemo(() => {
+  /**
+   * One list, folders first, so the panel is never "empty" while it is showing
+   * a folder full of things. Folders are rows you can open; they are not part of
+   * the file selection, because the plan works on files.
+   */
+  const rows = useMemo(() => {
     const q = deferredQuery.trim().toLowerCase();
-    return files.filter((file) => {
-      if (kindFilter !== "all" && file.kind !== kindFilter) return false;
-      if (!q) return true;
-      return `${file.name} ${file.folder}`.toLowerCase().includes(q);
-    });
-  }, [files, deferredQuery, kindFilter]);
+    const folderRows: { type: "folder"; folder: FolderRow }[] =
+      kindFilter === "all"
+        ? folders
+            .filter((folder) => !q || folder.name.toLowerCase().includes(q))
+            .map((folder) => ({ type: "folder" as const, folder }))
+        : [];
+    const fileRows: { type: "file"; file: AppFile }[] = files
+      .filter((file) => {
+        if (kindFilter !== "all" && file.kind !== kindFilter) return false;
+        if (!q) return true;
+        return `${file.name} ${file.folder}`.toLowerCase().includes(q);
+      })
+      .map((file) => ({ type: "file" as const, file }));
+    return [...folderRows, ...fileRows];
+  }, [files, folders, deferredQuery, kindFilter]);
+
+  const visible = useMemo(() => rows.flatMap((row) => (row.type === "file" ? [row.file] : [])), [rows]);
 
   const kindCounts = useMemo(() => {
     const counts = new Map<FileKind, number>();
@@ -100,8 +134,8 @@ export function FileList({
 
   // Windowed rendering keeps 20 000-file folders at 60 fps.
   const start = Math.max(0, Math.floor(scrollTop / ROW) - OVERSCAN);
-  const end = Math.min(visible.length, Math.ceil((scrollTop + viewport) / ROW) + OVERSCAN);
-  const windowed = visible.slice(start, end);
+  const end = Math.min(rows.length, Math.ceil((scrollTop + viewport) / ROW) + OVERSCAN);
+  const windowed = rows.slice(start, end);
 
   return (
     <>
@@ -121,6 +155,9 @@ export function FileList({
             </button>
           ) : null}
         </div>
+        <button className="btn sm ghost" onClick={onUp} disabled={!canUp} title="Up one folder">
+          <Icon name="chevronDown" size={11} style={{ transform: "rotate(180deg)" }} />
+        </button>
         <button
           className="btn sm ghost"
           onClick={onToggleAll}
@@ -143,6 +180,16 @@ export function FileList({
               <span className="tnum">{count}</span>
             </button>
           ))}
+        </div>
+      ) : null}
+
+      {folders.length > 0 ? (
+        <div className="files-hint">
+          <Icon name="folder" size={11} />
+          <span>
+            {folders.length} folder{folders.length === 1 ? "" : "s"}
+            {files.length === 0 ? " · no loose files here — open one below" : ""}
+          </span>
         </div>
       ) : null}
 
@@ -178,13 +225,13 @@ export function FileList({
           }
         }}
       >
-        {files.length === 0 ? (
+        {rows.length === 0 ? (
           <Empty
             icon={busy ? "scan" : "folder"}
             title={root ? (busy ? "Scanning…" : "This folder is empty") : "No folder selected"}
             hint={
               root
-                ? "Nothing to arrange here. Pick another folder, or turn on “Subfolders”."
+                ? "No files and no subfolders here. Pick another folder, or turn on “Subfolders”."
                 : "ArrangeIt reads the folder on your PC. Nothing is uploaded, ever."
             }
             action={
@@ -195,13 +242,55 @@ export function FileList({
               )
             }
           />
-        ) : visible.length === 0 ? (
-          <Empty icon="search" title="No matches" hint="Try a different search or clear the type filter." />
         ) : (
-          <div className="virtual" style={{ height: visible.length * ROW }}>
-            {windowed.map((file, index) => {
-              const checked = selected.has(file.id);
+          <div className="virtual" style={{ height: rows.length * ROW }}>
+            {windowed.map((row, index) => {
               const top = (start + index) * ROW;
+              if (row.type === "folder") {
+                const folder = row.folder;
+                return (
+                  <div key={`folder:${folder.path}`} style={{ position: "absolute", top, left: 0, right: 0, height: ROW }}>
+                    <button
+                      className="filerow folderrow"
+                      title={folder.path}
+                      style={{ height: "100%" }}
+                      onClick={() => onOpenFolder(folder.path)}
+                    >
+                      <span className="folderchev" aria-hidden="true">
+                        <Icon name="chevronRight" size={11} strokeWidth={2.6} />
+                      </span>
+                      <span className="fileglyph folder">
+                        <Icon name="folder" size={14} />
+                      </span>
+                      <span className="filemain">
+                        <span className="filename">{folder.name}</span>
+                        <span className="filemeta">
+                          {folder.files === null
+                            ? "folder"
+                            : `${folder.files} file${folder.files === 1 ? "" : "s"}`}
+                          {folder.subfolders > 0 ? (
+                            <>
+                              <span aria-hidden="true">·</span>
+                              {folder.subfolders} subfolder{folder.subfolders === 1 ? "" : "s"}
+                            </>
+                          ) : null}
+                          {folder.bytes > 0 ? (
+                            <>
+                              <span aria-hidden="true">·</span>
+                              {humanBytes(folder.bytes)}
+                            </>
+                          ) : null}
+                        </span>
+                      </span>
+                      <span className="folderopen">
+                        Open <Icon name="arrowRight" size={10} />
+                      </span>
+                    </button>
+                  </div>
+                );
+              }
+              const file = row.file;
+              const checked = selected.has(file.id);
               return (
                 <div key={file.id} style={{ position: "absolute", top, left: 0, right: 0, height: ROW }}>
                   <button
@@ -244,7 +333,9 @@ export function FileList({
       <div className="files-foot">
         {busy ? <Spinner /> : null}
         <span className="tnum">
-          {selected.size > 0 ? `${selected.size} selected · ${humanBytes(selectedBytes)}` : `${files.length} files`}
+          {selected.size > 0
+            ? `${selected.size} selected · ${humanBytes(selectedBytes)}`
+            : `${folders.length > 0 ? `${folders.length} folder${folders.length === 1 ? "" : "s"} · ` : ""}${files.length} file${files.length === 1 ? "" : "s"}`}
         </span>
         <span className="spacer" />
         <button
@@ -257,7 +348,12 @@ export function FileList({
           <Icon name={autoPreview ? "play" : "pause"} size={10} strokeWidth={2.4} />
           Audition
         </button>
-        <Toggle checked={recursive} onChange={onRecursiveChange} label="Subfolders" />
+        <Toggle
+          checked={recursive}
+          onChange={onRecursiveChange}
+          label="Subfolders"
+          hint="Also read the files inside them"
+        />
       </div>
       {demo ? (
         <div className="files-foot" style={{ borderTop: 0, paddingTop: 0, color: "var(--warn)" }}>

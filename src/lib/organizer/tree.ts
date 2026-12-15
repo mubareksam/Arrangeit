@@ -394,3 +394,73 @@ export function destinationFolders(tree: FolderTree): FolderNode[] {
 }
 
 export { nodeFor };
+
+
+export interface ChildFolder {
+  name: string;
+  path: string;
+  /** Files directly inside, or null when the scan did not read them. */
+  files: number | null;
+  bytes: number;
+  /** Folders nested below this one. */
+  subfolders: number;
+}
+
+/**
+ * The folders a person sees when they open the arranged folder: what the disk
+ * listing found, plus anything the plan has already moved files into (so a
+ * freshly created bucket is visible before the next listing lands).
+ *
+ * This is the fix for "everything disappeared": the panel used to render files
+ * only, so once everything sat inside buckets the folder looked empty.
+ */
+export function childFolders(
+  listed: { name: string; path: string; files: number; bytes: number }[],
+  tree: FolderTree,
+  root: string,
+): ChildFolder[] {
+  const nested = new Map<string, number>();
+  for (const node of tree.nodes.values()) {
+    if (node.depth !== 2) continue;
+    const top = node.parent.toLowerCase();
+    nested.set(top, (nested.get(top) ?? 0) + 1);
+  }
+
+  const out = new Map<string, ChildFolder>();
+  for (const entry of listed) {
+    out.set(entry.path.toLowerCase(), {
+      name: entry.name,
+      path: entry.path,
+      files: entry.files,
+      bytes: entry.bytes,
+      subfolders: nested.get(entry.name.toLowerCase()) ?? 0,
+    });
+  }
+
+  const base = root.replace(/[\\/]+$/, "");
+  for (const node of tree.topLevel) {
+    const path = `${base}\\${node.rel.split("/").join("\\")}`;
+    if (out.has(path.toLowerCase())) continue;
+    out.set(path.toLowerCase(), {
+      name: node.name,
+      path,
+      files: node.files,
+      bytes: node.bytes,
+      subfolders: nested.get(node.rel.toLowerCase()) ?? 0,
+    });
+  }
+
+  return [...out.values()].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+}
+
+/** One level up: `C:\\a\\b` → `C:\\a`, a drive root or a bare name → "". */
+export function parentOf(path: string): string {
+  const trimmed = (path || "").replace(/[\\/]+$/, "");
+  if (!trimmed) return "";
+  const separator = trimmed.includes("\\") ? "\\" : "/";
+  const parts = trimmed.split(/[\\/]+/).filter(Boolean);
+  if (parts.length <= 1) return "";
+  const joined = parts.slice(0, -1).join(separator);
+  // `/home/sam` keeps its leading slash; `C:\Users` joins to `C:`.
+  return /^[\\/]/.test(trimmed) ? `${separator}${joined}` : joined;
+}
