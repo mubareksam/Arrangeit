@@ -33,6 +33,32 @@ const SEEDS: Seed[] = [
   ["portrait-scan.tiff", "Archive", 26_400_000, "2022-08-05T11:02:00", { width: 6000, height: 8000 }],
   ["wallhaven-8k.jpg", "Downloads", 12_800_512, "2025-01-09T21:19:00", { width: 7680, height: 4320 }],
 
+  // ---- the pile: a Downloads that never got cleaned up --------------
+  // These exist so the demo looks like a real Downloads folder — a couple of
+  // dozen folders, one per abandoned idea — and so "the house" has something
+  // to fold.
+  ["hawassa-trip-1.jpg", "2022 Photos", 2_180_304, "2022-02-11T09:20:00", { width: 4000, height: 3000 }],
+  ["hawassa-trip-2.jpg", "2022 Photos", 2_440_192, "2022-02-11T09:26:00", { width: 4000, height: 3000 }],
+  ["whoosh-01.wav", "sfx whooshes", 1_920_512, "2023-04-02T12:10:00", { duration: 3 }],
+  ["whoosh-02.wav", "sfx whooshes", 2_010_368, "2023-04-02T12:11:00", { duration: 3 }],
+  ["ArrangeItSetup-2.0.0.exe", "Installers", 78_643_200, "2025-03-01T10:00:00"],
+  ["OBS-Studio.exe", "Installers", 92_274_688, "2025-02-14T18:40:00"],
+  ["brief-northwind.pdf", "Client briefs", 412_672, "2024-05-06T11:00:00"],
+  ["brief-halcyon.pdf", "Client briefs", 388_096, "2024-06-18T15:30:00"],
+  ["invoice-2023-07.pdf", "Invoices 2023", 164_864, "2023-07-31T09:00:00"],
+  ["invoice-2023-08.pdf", "Invoices 2023", 171_008, "2023-08-31T09:00:00"],
+  ["drone-adama.mp4", "Drone footage", 402_653_184, "2024-09-19T16:45:00", { duration: 186 }],
+  ["drone-sodere.mp4", "Drone footage", 318_767_104, "2024-10-02T08:05:00", { duration: 142 }],
+  ["rig-test.blend", "Blender scenes", 62_914_560, "2024-11-20T21:15:00"],
+  ["Inter-Regular.ttf", "Font packs", 1_118_208, "2023-01-22T14:00:00"],
+  ["archive-2021.zip", "Archive 2021", 1_284_096_000, "2022-01-04T10:00:00"],
+  ["idea-voice-01.m4a", "Voice notes", 918_528, "2024-12-11T19:12:00", { duration: 41 }],
+  ["moodboard-01.png", "Moodboard refs", 3_284_992, "2024-04-04T13:20:00", { width: 2400, height: 1600 }],
+  ["moodboard-02.png", "Moodboard refs", 3_012_608, "2024-04-04T13:22:00", { width: 2400, height: 1600 }],
+  ["index.ts", "Website rebuild", 8_192, "2025-01-15T09:30:00"],
+  ["app.ts", "Website rebuild", 24_576, "2025-01-15T09:40:00"],
+  ["old-laptop.zip", "Old laptop", 2_147_483_648, "2021-06-30T17:00:00"],
+
   // ---- video --------------------------------------------------------
   ["launch-demo.mp4", "Projects", 128_400_000, "2024-06-12T16:00:00", { duration: 214, width: 1920, height: 1080 }],
   ["launch-demo-final.mp4", "Projects", 141_200_000, "2024-06-14T09:32:00", { duration: 218, width: 1920, height: 1080 }],

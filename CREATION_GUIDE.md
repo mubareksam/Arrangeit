@@ -193,6 +193,47 @@ render files only, which is why an arranged folder (everything inside a bucket)
 looked empty; a folder is now a row you can open, and "empty" means no files and
 no subfolders.
 
+`house.ts`
+
+Answers the complaint grouping never did — **128 folders in Downloads** — by
+collapsing the whole pile instead of grouping the related few. It is a different
+question from `folders.ts` (which asks "do these folders belong together?"):
+
+- **The trunk.** One folder (`HOUSE_NAME = "Organised"`) at the top; every
+  top-level folder moves into it, so the count at the top is always 1.
+- **Six areas, fixed.** Media · Design · Documents · Projects · Software · Other.
+  The number of areas never depends on how many folders there were, and empty
+  areas are not created. `PURPOSE_AREA` routes the purpose vocabulary from
+  `folders.ts` (`Sound Effects` → Media, `Business` → Documents …), and
+  `AREA_BY_CATEGORY` routes the twelve taxonomy categories.
+- **Leaves earn their layer.** A folder inside an area (`Media/Sound Effects/…`)
+  is only created when ≥2 folders share it, when a folder *is* that name, or when
+  the folder already exists. `LEAF_ALIAS` keeps a leaf from repeating its area
+  (`Documents/Papers/…`, never `Documents/Documents/…`).
+- **Anchors.** A top-level folder already called `Documents` becomes the
+  Documents area (`Organised/Documents`) instead of nesting inside a second one;
+  the area's other folders collect inside it.
+- **Classification** is name first (purpose, then category folder name), then
+  contents (>40 % of one category, plus a code-extension heuristic because a
+  folder of `.ts` is a project even when the extension table calls it video).
+- **Never**: into itself, into its own child, or onto a name already taken at the
+  destination — every refused folder carries `{ rel, reason }` in `stays`.
+- **Re-runs are safe.** If the house exists, its loose children are the units, so
+  a second run tidies the house instead of building `Organised/Organised`.
+  Opening the house itself (`inside: true`, root basename = `Organised`) switches
+  the card to a read-only summary.
+
+`houseCreatedFolders(plan)` returns the folders a fold creates, deepest first, so
+undo can prune them. `housePathFor(name, houseRoot)` is what a *file* plan uses
+once the house stands: `arrangePlan(..., { house: "Organised" })` rewrites
+`02_Images` → `Organised/Media/Images`, so a run files into the house instead of
+opening a new pile at the top.
+
+Undo of a fold reverses the ops (`revertFiles([...ops].reverse())`) — a folder
+moved into a folder the same action moved has to come back first — then prunes the
+created folders; for anchored areas it also prunes at the restored path
+(`Documents/Business`), because the anchor itself has moved back by then.
+
 Plans *directory* moves, and groups related folders under one container. The pipeline is
 intents → groups → moves:
 
@@ -344,9 +385,9 @@ are recorded with `reversible: false` and the reason in `note`; the browser demo
 keeps a `trash` array and restores from it.
 
 Handlers: `runScan`, `chooseFolder`, `handleArrange` (updates file folders/paths after a real
-move so later plans are correct), `selectAllExtras`, `handleDeleteDuplicates`,
-`handleRename`, `updateStyle`, `handleApplyStyle`, `applyStyleTo`, `handleUndo` (any
-action, by record), `toggle`, `toggleAll`.
+move so later plans are correct), `handleFoldHouse` (the house — one folder, six areas),
+`selectAllExtras`, `handleDeleteDuplicates`, `handleRename`, `updateStyle`,
+`handleApplyStyle`, `applyStyleTo`, `handleUndo` (any action, by record), `toggle`, `toggleAll`.
 
 Components:
 
@@ -356,7 +397,8 @@ Components:
 - `PreviewPane` — image tile (gradient + dimensions), audio **42-bar waveform** with real
   transport math against `duration`, video poster, text preview, metadata grid, “arranges
   into” badge, reveal button.
-- `tabs/ArrangeTab` — 6 mode cards, mode-specific options, Move/Copy + dry-run, stats,
+- `tabs/FoldCard` — the house: 25 → 1 count, the tree it will build, one button.
+- `tabs/ArrangeTab` — 8 mode cards, mode-specific options, Move/Copy + dry-run, stats,
   per-folder summary table, sample rows, footer CTA.
 - `tabs/DuplicatesTab` — option toggles, fuzzy slider, stats, expandable groups with keeper
   radio, “select extras”, Recycle CTA.

@@ -11,8 +11,8 @@ Built with **Rust + Tauri 2** for the filesystem work and **React + TypeScript**
   <img src="./docs/brand/lockup-light.png" width="158" align="right" alt="ArrangeIt" />
 </picture>
 
-> ### ⬇ [Download ArrangeIt 2.3.0 for Windows (x64)](https://github.com/mubareksam/Arrangeit/releases/download/v2.3.0/ArrangeIt_2.3.0_x64-setup.exe)
-> Run `ArrangeIt_2.3.0_x64-setup.exe` — no Rust, Node or other tooling required.
+> ### ⬇ [Download ArrangeIt 2.4.0 for Windows (x64)](https://github.com/mubareksam/Arrangeit/releases/download/v2.4.0/ArrangeIt_2.4.0_x64-setup.exe)
+> Run `ArrangeIt_2.4.0_x64-setup.exe` — no Rust, Node or other tooling required.
 > Already on an older version? Just run it: the installer upgrades in place (same app id +
 > install folder), so you never end up with two copies.
 > The build is unsigned, so SmartScreen may ask for **More info → Run anyway**.
@@ -24,6 +24,52 @@ Built with **Rust + Tauri 2** for the filesystem work and **React + TypeScript**
  └───────────────┴────────────────────────────────────────────┴────────────────┘
     Ctrl+K opens the command palette from anywhere.
 ```
+
+## What's new in 2.4.0 — one folder, however many you had
+
+Folder grouping answered *"these three belong together"*. It never answered the
+thing that actually hurts: **a Downloads with 128 folders in it**. Grouping moves
+two or three of them, needs the rest to already relate to something, and the pile
+stays a pile — you still scroll 128 names to find one file.
+
+So there is now **the house**. One button, one folder, at most six areas:
+
+```
+Downloads/
+  Organised/                 ← the only folder left at the top
+    Media/                   ← the six areas: never more
+      Images/                ← a layer only where folders share one
+        2022 Photos/
+        Camera Roll/
+      Footage/
+      Sound Effects/
+    Design/
+    Documents/
+      Business/
+        Client briefs/
+    Projects/
+    Software/
+    Other/
+```
+
+- **Every folder at the top goes in** — the whole pile, not the two that happened
+  to share a word. 128 folders become **one folder with six areas**.
+- **Nothing is dissolved.** Each folder keeps its name and its contents; it is
+  simply moved to the place its name and contents point at (`sfx typo` → *Media /
+  Sound Effects*; `invoice-march.pdf`'s folder → *Documents / Business*).
+- **A layer has to earn itself.** A leaf folder is only created when two or more
+  folders share it, when the folder already *is* that name, or when that folder
+  already exists. One folder per layer is a click for nothing.
+- **Folders named like an area become the area** — a `Documents` folder is not
+  copied into a second `Documents`.
+- **The card shows the tree before it moves**, with the count on both sides:
+  *25 folders here today → 1*, six areas, five subfolders.
+- **It stays folded.** Once the house stands, a file run writes *into* it
+  (`02_Images` becomes `Organised/Media/Images`) instead of opening a new pile at
+  the top, and new folders that do appear are offered one click back in.
+- **Undo is whole.** One Ctrl+Z puts every folder back where it was and removes
+  the empty house — including the folders that had been moved into folders the
+  same action moved.
 
 ## What's new in 2.3.0 — every action is on the record, and every step can be taken back
 
@@ -438,7 +484,7 @@ Desktop app (needs Rust 1.77+ and `cargo install tauri-cli@^2`):
 ```bash
 cargo tauri dev
 npm run icons        # regenerate every icon from the vector master
-cargo tauri build    # → src-tauri/target/release/bundle/nsis/ArrangeIt_2.3.0_x64-setup.exe
+cargo tauri build    # → src-tauri/target/release/bundle/nsis/ArrangeIt_2.4.0_x64-setup.exe
 ```
 
 ## How it works

@@ -40,6 +40,7 @@ import {
   type MergeNote,
   type ReuseNote,
 } from "./tree";
+import { housePathFor } from "./house";
 import { protectionOf } from "./protected";
 import { categoryFolder, classify as classifyFile } from "./taxonomy";
 import { smartPlan } from "./smart";
@@ -278,6 +279,14 @@ export interface ArrangePlanOptions {
   protect?: boolean;
   /** Keep files inside a folder that already has subfolders (default on). */
   respectFolders?: boolean;
+  /** How deep to look for a folder that already means the same thing (default 2). */
+  maxDepth?: number;
+  /**
+   * The house that stands at the top of the root (`Organised`). When set, the
+   * plan writes into it — `02_Images` becomes `Organised/Media/Images` — instead
+   * of opening a new pile next to it.
+   */
+  house?: string;
 }
 
 export interface ArrangePlan {
@@ -371,11 +380,16 @@ export function arrangePlan(
 
   /* ---- 2. what each file wants ------------------------------------ */
 
-  const raw = rawFolders(movable, rule);
+  let raw = rawFolders(movable, rule);
+  if (options.house) {
+    const housed = new Map<string, string>();
+    for (const [id, folder] of raw) housed.set(id, housePathFor(folder, options.house));
+    raw = housed;
+  }
 
   /* ---- 3. what the disk already has ------------------------------- */
 
-  const reconciled = reconcileFolders([...new Set(raw.values())], tree, { reuse, merge });
+  const reconciled = reconcileFolders([...new Set(raw.values())], tree, { reuse, merge, maxDepth: options.maxDepth });
 
   const folders = new Map<string, string>();
   for (const file of movable) folders.set(file.id, reconciled.folder(raw.get(file.id) ?? ""));

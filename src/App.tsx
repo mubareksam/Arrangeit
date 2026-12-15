@@ -38,6 +38,7 @@ import { DEMO_FOLDER_STYLES, DEMO_LOG, DEMO_ROOT, MOCK_FILES, MOCK_FOLDERS } fro
 import { recordHabits } from "./lib/organizer/memory";
 import { buildTree, childFolders, parentOf, topSegmentOf } from "./lib/organizer/tree";
 import { emptiedFolders, planFolderMoves, runnableFolderMoves, type FolderStrategy } from "./lib/organizer/folders";
+import { buildHousePlan, houseCreatedFolders, HOUSE_NAME } from "./lib/organizer/house";
 import {
   applyFolderStyle,
   commitRename,
@@ -553,6 +554,31 @@ export default function App() {
     [root, scanInto, showToast, tauri],
   );
 
+  /**
+   * One folder: the whole pile at the top of the root becomes a small tree,
+   * whatever the names are. This is the answer to "128 folders in Downloads".
+   */
+  /**
+   * How deep inside the house the current folder is: 0 = above it, 1 = the house
+   * itself, 2+ = an area or a leaf inside it.
+   */
+  const houseDepth = useMemo(() => {
+    const segments = root.split(/[\\/]/).filter(Boolean).map((segment) => segment.toLowerCase());
+    const index = segments.lastIndexOf(HOUSE_NAME.toLowerCase());
+    return index < 0 ? 0 : segments.length - index;
+  }, [root]);
+
+  const housePlan = useMemo(
+    // The whole scan, not the selection: the house is about the folder, not
+    // about the six files someone ticked.
+    () =>
+      buildHousePlan(files, root, tree, {
+        shallow: files.length === 0,
+        inside: houseDepth === 1,
+      }),
+    [files, houseDepth, root, tree],
+  );
+
   const plan = useMemo(
     () =>
       arrangePlan(scopedFiles, rule, root, {
@@ -561,8 +587,11 @@ export default function App() {
         merge: rule.mergeDuplicates !== false,
         protect: rule.protectSystem !== false,
         respectFolders: rule.respectFolders !== false,
+        // Once the house stands, a file run files *into* it instead of opening
+        // a new pile at the top.
+        house: housePlan.houseExists ? housePlan.rootRel : undefined,
       }),
-    [scopedFiles, rule, root, tree],
+    [housePlan.houseExists, housePlan.rootRel, scopedFiles, rule, root, tree],
   );
   const items = plan.items;
   const summary = useMemo(() => summarizeArrange(items), [items]);
@@ -616,6 +645,46 @@ export default function App() {
       endTask(task);
     }
   }, [beginTask, endTask, pushLog, pushUndo, root, rule.dryRun, runnableFolders, scanInto, showToast]);
+
+  const handleFoldHouse = useCallback(async () => {
+    const folds = housePlan.moves;
+    if (folds.length === 0) return;
+    const task = beginTask(`Folding ${folds.length} folders into ${HOUSE_NAME}`);
+    try {
+      const outcome = await executeFolderMoves(
+        root,
+        folds.map((move) => ({ from: move.from, to: move.to })),
+        rule.dryRun,
+      );
+      const undo = outcome.undo
+        ? {
+            ...outcome.undo,
+            label: `Folded ${folds.length} folder${folds.length === 1 ? "" : "s"} into ${HOUSE_NAME}`,
+          }
+        : null;
+      const undoId = pushUndo(undo);
+      if (undoId) undoCreated.current.set(undoId, houseCreatedFolders(housePlan));
+      pushLog(
+        "arrange",
+        `${rule.dryRun ? "Dry run: " : ""}Folded ${outcome.performed || folds.length} folders into ${HOUSE_NAME}`,
+        `${housePlan.areas.map((area) => `${area.name} (${area.folders})`).join(", ")}`,
+        undoId,
+      );
+      if (!rule.dryRun) {
+        await scanInto(root, true);
+        showToast(
+          `${folds.length} folders → ${HOUSE_NAME}/ (${housePlan.areas.length} areas) — Ctrl+Z to undo`,
+        );
+      } else {
+        showToast(`Dry run — ${folds.length} folders would fold into ${housePlan.areas.length} areas`);
+      }
+    } catch (error) {
+      pushLog("error", "Folding the folders failed", String(error));
+      showToast("Could not fold those folders", "error");
+    } finally {
+      endTask(task);
+    }
+  }, [beginTask, endTask, housePlan, pushLog, pushUndo, root, rule.dryRun, scanInto, showToast]);
 
   const baseGroups = useMemo(() => (scanned ? findDuplicates(files, dupOptions) : []), [files, dupOptions, scanned]);
   const duplicateGroups = useMemo(() => {
@@ -1228,7 +1297,9 @@ export default function App() {
           ok = result.ok;
           detail = result.detail;
         } else if (ops.length > 0) {
-          const outcome = await revertFiles(ops);
+          // Undo walks the record backwards: a folder moved out of a folder that
+          // this same action moved must come back before its parent does.
+          const outcome = await revertFiles([...ops].reverse());
           ok = outcome.reverted > 0;
           detail = `${outcome.reverted} path${outcome.reverted === 1 ? "" : "s"} restored`;
         } else {
@@ -1401,6 +1472,19 @@ export default function App() {
       { id: "undo", label: "Undo last change", group: "Actions", icon: "undo", keys: "Ctrl+Z", run: () => void handleUndo() },
       { id: "csv", label: "Export plan as CSV", group: "Actions", icon: "download", run: () => void exportPlan() },
       { id: "search", label: "Search files", group: "Actions", icon: "search", keys: "/", run: () => document.getElementById("file-search")?.focus() },
+      {
+        id: "fold-house",
+        label: housePlan.moves.length > 0 ? `Fold ${housePlan.before} folders into ${HOUSE_NAME}/` : `Open the house (${HOUSE_NAME}/)`,
+        desc: housePlan.moves.length > 0
+          ? `${housePlan.areas.length} areas · one folder at the top`
+          : "Everything at the top already lives in the house",
+        group: "Actions",
+        icon: "layers",
+        run: () => {
+          setTab("arrange");
+          if (housePlan.moves.length > 0) void handleFoldHouse();
+        },
+      },
       {
         id: "folders-similar",
         label: folderStrategy === "similar" ? "Stop grouping folders" : "Group folders by similar name",
@@ -1685,6 +1769,9 @@ export default function App() {
             folderMoves={folderMoves}
             folderGroups={folderPlan.groups}
             folderStrategy={folderStrategy}
+            housePlan={housePlan}
+            houseVisible={houseDepth <= 1}
+            onFoldHouse={() => void handleFoldHouse()}
             onFolderStrategy={setFolderStrategy}
             onOrganiseFolders={() => void handleOrganiseFolders()}
             lastRun={lastRun}

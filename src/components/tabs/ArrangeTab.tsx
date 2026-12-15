@@ -16,6 +16,8 @@ import { smartPlan } from "../../lib/organizer/smart";
 import type { ArrangePlan } from "../../lib/organizer/engine";
 import { runnableFolderMoves, type FolderGroup, type FolderMove, type FolderStrategy } from "../../lib/organizer/folders";
 import { forgetHabits } from "../../lib/organizer/memory";
+import type { HousePlan } from "../../lib/organizer/house";
+import { FoldCard } from "./FoldCard";
 import {
   DEFAULT_SIZE_RANGES,
   DEFAULT_SMART_OPTIONS,
@@ -135,6 +137,9 @@ export function ArrangeTab({
   onOrganiseFolders,
   lastRun,
   onUndo,
+  housePlan,
+  houseVisible,
+  onFoldHouse,
 }: {
   rule: ArrangeRule;
   setRule: (next: ArrangeRule) => void;
@@ -162,6 +167,11 @@ export function ArrangeTab({
   /** What the last real run did, so an empty plan still explains itself. */
   lastRun?: { count: number; folders: number; action: "move" | "copy"; emptied?: number } | null;
   onUndo: () => void;
+  /** One folder, six areas: the plan that collapses the whole pile. */
+  housePlan: HousePlan;
+  /** False while browsing deeper inside the house — there is nothing to fold there. */
+  houseVisible: boolean;
+  onFoldHouse: () => void;
 }) {
   const patch = (next: Partial<ArrangeRule>) => setRule({ ...rule, ...next });
   const collisions = items.filter((i) => i.status === "collision").length;
@@ -277,7 +287,7 @@ export function ArrangeTab({
               {lastRun.emptied ? (
                 <em className="runresult-note">
                   {lastRun.emptied} folder{lastRun.emptied === 1 ? "" : "s"} you arranged from {lastRun.emptied === 1 ? "is" : "are"} now
-                  empty and kept — “Remove empties” in The house clears them.
+                  empty and kept — “Remove empties” below clears them.
                 </em>
               ) : null}
             </span>
@@ -527,7 +537,7 @@ export function ArrangeTab({
         <div className="house">
           <div className="house-head">
             <span className="label">
-              <Icon name="folder" size={11} /> The house
+              <Icon name="folder" size={11} /> This run&rsquo;s folders
             </span>
             <span className="spacer" />
             <button
@@ -661,6 +671,8 @@ export function ArrangeTab({
             ) : null}
           </div>
         </div>
+
+        {houseVisible ? <FoldCard plan={housePlan} busy={busy} dryRun={rule.dryRun} onFold={onFoldHouse} /> : null}
 
         <div className="folderplan">
           <div className="folderplan-head">
