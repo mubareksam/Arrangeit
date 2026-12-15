@@ -185,6 +185,24 @@ the plan wants onto that tree, segment by segment — so `2024/Images` can land 
 top-level `Images` can land in `Pictures` — and returns `{ map, reuse, merges, created, prunable }`.
 `prunable` is the deepest-first list of folders a merge will empty.
 
+`folders.ts`
+
+Plans *directory* moves — the layer 2.0.0 left alone. `folderCandidates()` reads each top-level
+folder (file count, bytes, dominant category at a 60 % threshold, dominant year), and
+`planFolderMoves(files, root, tree, { strategy, destinations, existing })` turns that into moves for
+two strategies:
+
+| strategy | target |
+| --- | --- |
+| `content` | the category container — the *existing* one if the folder tree already has it (`Camera Roll` for images), else `Images` |
+| `year` | `<year>/`, from the files' own dates, falling back to a year in the folder name |
+
+Rules that keep it from making a mess: never a folder the file plan writes into (`destinations`),
+never a container itself, never a protected folder, never a layer for a single folder unless a
+container already exists, never a folder into itself, never an empty folder. Every candidate is
+returned, the skipped ones with `status: "skip"` and a human reason — the panel shows the reasons
+rather than silently doing nothing.
+
 `engine.ts`
 
 | Function | Contract |
@@ -449,6 +467,16 @@ empty ones included — which is what makes merging empty duplicates possible.
 
 `prune_empty_folders(root, candidates, dryRun)` deletes only directories that are **empty**,
 deepest first, through the `trash` crate so they land in the Recycle Bin.
+
+---
+
+## 7c. Moving folders
+
+`move_folders(root, moves, dryRun)` takes `{ from, to }` pairs relative to the root, refuses `..`,
+renames with `fs::rename` (same volume — a cross-volume folder move is reported as a failure rather
+than silently copied), and returns the same `FolderOutcome` shape as `execute_arrange`, including an
+`UndoRecord`. Undo goes through `revert_files`, and `model::move_file` renames directories instead of
+copying them, so a moved folder comes back in one step.
 
 ---
 

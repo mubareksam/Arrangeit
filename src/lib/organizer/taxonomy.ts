@@ -278,7 +278,9 @@ export function isCategoryFolderName(name: string): boolean {
 /** `03_Bounces & Mixes` → `bounces mixes` */
 export function normalizeFolderName(name: string): string {
   return name
-    .replace(/^\d+[\s._-]*/, "")
+    // `03_Code`, `1 Documents` — a numbering prefix, not a name. Two digits at
+    // most: `2024 Photos` is a year group, not folder number 2024.
+    .replace(/^\d{1,2}[\s._-]+/, "")
     .replace(/\s*[-–—]\s*copy(\s*\(\d+\))?$/i, "")
     .replace(/\s*\(\d+\)$/, "")
     .toLowerCase()
@@ -307,15 +309,23 @@ const SYNONYM_INDEX: Map<string, CategoryId> = (() => {
 })();
 
 /**
- * Words that turn a category folder into a variant of itself: `Code New`,
- * `Photos 2019`, `Fonts Backup`, `Design v2`.
+ * Words that qualify a category folder without changing it: `Code New`,
+ * `Fonts Backup`, `Design v2`. A year is deliberately *not* one of these —
+ * `2024 Photos` is a group of photos, not the photos folder, and treating it as
+ * the latter would file fresh images into a year bucket.
  */
-const QUALIFIERS = /^(new|old|copy|backup|bak|final|temp|tmp|current|latest|misc|archive|archived|work|working|files|stuff|stuff2|v\d+|\d{4}|\d+)$/;
+const QUALIFIERS = /^(new|old|copy|backup|bak|final|temp|tmp|current|latest|misc|archive|archived|work|working|files|stuff|v\d+)$/;
+const DETERMINERS = new Set(["my", "our", "the", "all", "some", "this", "that"]);
 
 /**
  * Reads a *folder* name and says which category it holds — the heart of "reuse
- * what already exists". Returns null when the name says nothing we recognise, so
- * a project folder like `Summer Campaign` is never mistaken for a category.
+ * what already exists".
+ *
+ * Strict on purpose. A name matches when it is a category synonym (`Photos`,
+ * `src`, `Codes`), or when every remaining word is one (`Source Code`). Anything
+ * with a free-form word — `Summer Campaign`, `2024 Photos`, `Client Work` — is a
+ * project or a group, and returns null. Being loose here files new images into a
+ * year folder, which is worse than creating a clean container.
  */
 export function categoryOfFolderName(name: string): CategoryId | null {
   const key = normalizeFolderName(name);
@@ -324,28 +334,18 @@ export function categoryOfFolderName(name: string): CategoryId | null {
   const direct = SYNONYM_INDEX.get(key);
   if (direct) return direct;
 
-  const words = key.split(/\s+/);
+  const words = key
+    .split(/\s+/)
+    .filter((word) => word && !DETERMINERS.has(word) && !QUALIFIERS.test(word));
+  if (words.length === 0) return null;
 
-  // "code new", "photos 2019", "fonts backup" — drop the qualifier.
-  const trimmed = [...words];
-  while (trimmed.length > 1 && QUALIFIERS.test(trimmed[trimmed.length - 1])) trimmed.pop();
-  if (trimmed.length !== words.length) {
-    const trimmedKey = trimmed.join(" ");
-    const hit = SYNONYM_INDEX.get(trimmedKey) ?? SYNONYM_INDEX.get(singular(trimmedKey));
-    if (hit) return hit;
+  const found = new Set<CategoryId>();
+  for (const word of words) {
+    const hit = SYNONYM_INDEX.get(word) ?? SYNONYM_INDEX.get(singular(word));
+    if (!hit) return null;
+    found.add(hit);
   }
-
-  // "Source Code", "My Photos 2019", "Photo Sets" — the head word decides.
-  const head = SYNONYM_INDEX.get(words[0]) ?? SYNONYM_INDEX.get(singular(words[0]));
-  if (head) return head;
-
-  // "Reference Code"? — the tail word, singularised.
-  if (words.length > 1) {
-    const tail = SYNONYM_INDEX.get(words[words.length - 1]) ?? SYNONYM_INDEX.get(singular(words[words.length - 1]));
-    if (tail) return tail;
-  }
-
-  return null;
+  return found.size === 1 ? [...found][0] : null;
 }
 
 /** Categories two folder names share, for merge decisions. */

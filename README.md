@@ -11,8 +11,8 @@ Built with **Rust + Tauri 2** for the filesystem work and **React + TypeScript**
   <img src="./docs/brand/lockup-light.png" width="158" align="right" alt="ArrangeIt" />
 </picture>
 
-> ### ⬇ [Download ArrangeIt 2.0.0 for Windows (x64)](https://github.com/mubareksam/Arrangeit/releases/download/v2.0.0/ArrangeIt_2.0.0_x64-setup.exe)
-> Run `ArrangeIt_2.0.0_x64-setup.exe` — no Rust, Node or other tooling required.
+> ### ⬇ [Download ArrangeIt 2.1.0 for Windows (x64)](https://github.com/mubareksam/Arrangeit/releases/download/v2.1.0/ArrangeIt_2.1.0_x64-setup.exe)
+> Run `ArrangeIt_2.1.0_x64-setup.exe` — no Rust, Node or other tooling required.
 > Already on an older version? Just run it: the installer upgrades in place (same app id +
 > install folder), so you never end up with two copies.
 > The build is unsigned, so SmartScreen may ask for **More info → Run anyway**.
@@ -24,6 +24,33 @@ Built with **Rust + Tauri 2** for the filesystem work and **React + TypeScript**
  └───────────────┴────────────────────────────────────────────┴────────────────┘
     Ctrl+K opens the command palette from anywhere.
 ```
+
+## What's new in 2.1.0 — organise the folders too
+
+2.0.0 fixed the files. The folder they live in was still sitting wherever it landed, so a
+`Downloads` that had collected `2024 Photos`, `Renders`, `Screen recordings` and `Old renders`
+was the same crowd one level up. **Folders can now be arranged as well.**
+
+- **By content** — a folder joins the container it belongs in: `Renders` and `Screen recordings`
+  go to `Videos/`, `2023 Photos` joins `Camera Roll/`. The dominant category is read from the
+  files *inside* (60 % threshold), so a folder called `Blue folder` full of `.mov` still becomes
+  video work.
+- **By year** — the same idea for time: folders are grouped under the year their contents belong
+  to (`2019/Trip north`), taken from the files, not from the name alone.
+- **It reuses containers that already exist, whatever they are called.** If the images folder is
+  `Camera Roll`, photos go there — not into a fresh `Images` beside it.
+- **It refuses to build clutter.** A folder only gets a layer when a container already exists or
+  when at least two folders would join the same one; everything else is listed with the reason it
+  stays (`alone in "Videos" — a layer for one folder is clutter`, `too mixed to name`,
+  `receives files from this plan`).
+- **It never fights the file plan.** Folders the arrange plan writes into are off limits, and
+  `.git`, `node_modules`, Windows and friends are invisible here exactly as they are for files.
+- **Ctrl+Z moves them back.** Folder moves use the same undo record as file moves; Rust renames the
+  directory back (`move_folders`).
+
+**Folder names are read more strictly, too.** `02_Photos` and `Source Code` are containers;
+`2024 Photos`, `Summer Campaign` and `Client Work` are groups, not containers — which stops fresh
+images being filed into a year bucket just because the word "photos" is in the name.
 
 ## What's new in 2.0.0 — one house, not a new folder every time
 
@@ -307,7 +334,7 @@ Desktop app (needs Rust 1.77+ and `cargo install tauri-cli@^2`):
 ```bash
 cargo tauri dev
 npm run icons        # regenerate every icon from the vector master
-cargo tauri build    # → src-tauri/target/release/bundle/nsis/ArrangeIt_2.0.0_x64-setup.exe
+cargo tauri build    # → src-tauri/target/release/bundle/nsis/ArrangeIt_2.1.0_x64-setup.exe
 ```
 
 ## How it works

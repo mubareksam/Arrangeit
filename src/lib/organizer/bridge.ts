@@ -252,6 +252,51 @@ export interface ArrangeOutcome {
   undo: UndoRecord | null;
 }
 
+export interface FolderMoveOp {
+  /** Folder to move, relative to the root. */
+  from: string;
+  /** New parent, relative to the root (`""` = top level). */
+  to: string;
+}
+
+export interface FolderOutcome {
+  performed: number;
+  failures: number;
+  entries: string[];
+  undo: UndoRecord | null;
+}
+
+/** Applies the folder plan (`folders.ts`). Dry run returns the same shape. */
+export async function executeFolderMoves(
+  root: string,
+  moves: FolderMoveOp[],
+  dryRun: boolean,
+): Promise<FolderOutcome> {
+  if (isTauri()) {
+    return invokeTauri<FolderOutcome>("move_folders", { root, moves, dryRun });
+  }
+  await wait(dryRun ? 100 : 360);
+  const usable = moves.filter((move) => move.from && move.from !== move.to);
+  return {
+    performed: dryRun ? 0 : usable.length,
+    failures: 0,
+    entries: usable.map((move) => `${move.from}  →  ${move.to || "(root)"}\\`),
+    undo:
+      dryRun || usable.length === 0
+        ? null
+        : {
+            id: uid("undo"),
+            kind: "arrange",
+            label: `Moved ${usable.length} folder${usable.length === 1 ? "" : "s"}`,
+            entries: usable.map((move) => `${move.to}\\${move.from.split("/").pop()}  ⟵  ${move.from}`),
+            ops: usable.map((move) => ({
+              from: `${root.replace(/[\\/]+$/, "")}\\${move.from.replace(/\//g, "\\")}`,
+              to: `${root.replace(/[\\/]+$/, "")}\\${move.to.replace(/\//g, "\\")}\\${move.from.split("/").pop()}`,
+            })),
+          },
+  };
+}
+
 export async function executeArrange(
   items: ArrangeItem[],
   action: ArrangeAction,

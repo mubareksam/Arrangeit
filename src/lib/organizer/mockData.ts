@@ -78,6 +78,16 @@ const SEEDS: Seed[] = [
   ["tool.exe", "Projects", 1_240_576, "2025-02-09T12:01:30"],
   ["SDL2.dll", "Projects", 2_187_264, "2024-03-02T09:00:00"],
   ["installer.msi", "Downloads", 84_000_000, "2024-09-19T16:00:00"],
+
+  // ---- folders that are a flat pile, one level up --------------------
+  // These are what "Organise folders" is for: coherent contents, no container.
+  ["render-final.mp4", "Renders", 24_000_000, "2023-08-14T10:00:00"],
+  ["render-draft.mp4", "Renders", 18_000_000, "2023-08-12T10:00:00"],
+  ["flythrough.mov", "Renders", 31_000_000, "2023-09-02T10:00:00"],
+  ["capture-01.mp4", "Screen recordings", 12_000_000, "2023-09-11T09:00:00"],
+  ["capture-02.mp4", "Screen recordings", 9_400_000, "2023-09-12T09:00:00"],
+  ["beach.jpg", "2023 Photos", 4_200_000, "2023-07-02T10:00:00"],
+  ["harbour.jpg", "2023 Photos", 3_800_000, "2023-07-03T10:00:00"],
 ];
 
 function seedToFile([name, folder, size, modified, extra]: Seed, index: number): AppFile {

@@ -47,6 +47,11 @@ export interface FolderTree {
 
 const key = (rel: string) => rel.replace(/\\/g, "/").toLowerCase();
 
+/** The first segment of a folder path: `Design/Assets` → `Design`. */
+export function topSegmentOf(rel: string): string {
+  return rel.split("/")[0] ?? "";
+}
+
 /** `C:\Users\sam\Downloads\Code\old\a.ts` → `Code/old` */
 export function relFolder(filePath: string, root: string): string {
   const normalizedRoot = root.replace(/\\/g, "/").replace(/\/+$/, "");

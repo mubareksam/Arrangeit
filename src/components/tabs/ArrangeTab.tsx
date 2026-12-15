@@ -14,6 +14,7 @@ import {
 } from "../../lib/organizer/structures";
 import { smartPlan } from "../../lib/organizer/smart";
 import type { ArrangePlan } from "../../lib/organizer/engine";
+import { runnableFolderMoves, type FolderMove, type FolderStrategy } from "../../lib/organizer/folders";
 import { forgetHabits } from "../../lib/organizer/memory";
 import {
   DEFAULT_SIZE_RANGES,
@@ -127,6 +128,10 @@ export function ArrangeTab({
   files,
   plan,
   recursive,
+  folderMoves,
+  folderStrategy,
+  onFolderStrategy,
+  onOrganiseFolders,
 }: {
   rule: ArrangeRule;
   setRule: (next: ArrangeRule) => void;
@@ -144,6 +149,11 @@ export function ArrangeTab({
   /** The reconciled plan: what reuses an existing folder, what merges, what is new. */
   plan: ArrangePlan;
   recursive: boolean;
+  /** Planned moves of the folders themselves. */
+  folderMoves: FolderMove[];
+  folderStrategy: FolderStrategy;
+  onFolderStrategy: (strategy: FolderStrategy) => void;
+  onOrganiseFolders: () => void;
 }) {
   const patch = (next: Partial<ArrangeRule>) => setRule({ ...rule, ...next });
   const collisions = items.filter((i) => i.status === "collision").length;
@@ -587,6 +597,71 @@ export function ArrangeTab({
               </button>
             ) : null}
           </div>
+        </div>
+
+        <div className="folderplan">
+          <div className="folderplan-head">
+            <span className="label">
+              <Icon name="folder" size={11} /> Folders
+            </span>
+            <span className="spacer" />
+            <Segmented
+              ariaLabel="Organise folders"
+              value={folderStrategy}
+              onChange={(next) => onFolderStrategy(next as FolderStrategy)}
+              options={[
+                { id: "off", label: "Off" },
+                { id: "content", label: "By content" },
+                { id: "year", label: "By year" },
+              ]}
+            />
+          </div>
+
+          {folderStrategy === "off" ? (
+            <span className="hint">
+              Off — Arranging moves files, not folders. Turn this on to file whole folders into
+              containers ("2024 Photos", "Scans", "Old renders") instead of leaving them in a flat pile.
+            </span>
+          ) : (
+            <div className="folderplan-body">
+              {folderMoves.length === 0 ? (
+                <span className="hint">
+                  No folders to {folderStrategy === "content" ? "group by content" : "group by year"} here — nothing at the top
+                  level qualifies.
+                </span>
+              ) : (
+                folderMoves.slice(0, 6).map((move) => (
+                  <div key={move.from} className="folderplan-row" data-skip={move.status !== "ok" || undefined}>
+                    <Icon name={move.status === "ok" ? "folder" : "info"} size={11} />
+                    <span className="folderplan-name ellipsis" title={move.from}>
+                      {move.from}
+                    </span>
+                    <span className="folderplan-arrow">{move.status === "ok" ? "→" : "·"}</span>
+                    <span className="folderplan-target ellipsis" title={move.status === "ok" ? move.target : move.skip}>
+                      {move.status === "ok" ? move.target : (move.skip ?? "stays put")}
+                    </span>
+                    <span className="folderplan-count tnum">{move.files > 0 ? move.files : ""}</span>
+                  </div>
+                ))
+              )}
+              {folderMoves.length > 6 ? <span className="hint">+{folderMoves.length - 6} more</span> : null}
+
+              <div className="folderplan-foot">
+                <button
+                  className="btn primary sm"
+                  disabled={busy || runnableFolderMoves(folderMoves).length === 0}
+                  onClick={onOrganiseFolders}
+                >
+                  <Icon name="folder" size={12} />
+                  {rule.dryRun ? "Dry run" : "Organise"} {runnableFolderMoves(folderMoves).length} folder
+                  {runnableFolderMoves(folderMoves).length === 1 ? "" : "s"}
+                </button>
+                <span className="hint ellipsis">
+                  Folders the arrange plan writes into stay where they are. Ctrl+Z moves them back.
+                </span>
+              </div>
+            </div>
+          )}
         </div>
 
         <div className="settings">
