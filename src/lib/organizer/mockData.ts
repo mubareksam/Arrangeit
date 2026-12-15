@@ -112,18 +112,16 @@ function seedToFile([name, folder, size, modified, extra]: Seed, index: number):
 
 export const MOCK_FILES: AppFile[] = SEEDS.map(seedToFile);
 
+/** Every folder the demo "disk" contains, with the files sitting directly in it. */
 export const MOCK_FOLDERS: { name: string; count: number; bytes: number }[] = [
-  "Inbox",
-  "Downloads",
-  "Documents",
-  "Projects",
-  "Archive",
-  "Camera Roll",
-  "Desktop",
-].map((name) => {
-  const files = MOCK_FILES.filter((f) => f.folder === name);
-  return { name, count: files.length, bytes: files.reduce((sum, f) => sum + f.size, 0) };
-});
+  ...new Set(SEEDS.map(([, folder]) => folder)),
+]
+  .filter((name) => name !== "Desktop")
+  .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))
+  .map((name) => {
+    const files = MOCK_FILES.filter((f) => f.folder === name);
+    return { name, count: files.length, bytes: files.reduce((sum, f) => sum + f.size, 0) };
+  });
 
 /** Pre-seeded activity so the log tab is never empty on first paint. */
 export const DEMO_LOG: LogEntry[] = [

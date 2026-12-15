@@ -80,38 +80,38 @@ jobs:
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v2.2.0
-          name: ArrangeIt 2.2.0 (Windows x64)
+          tag_name: v2.2.1
+          name: ArrangeIt 2.2.1 (Windows x64)
           body: |
-            **ArrangeIt 2.2.0** — local-first file organizer for Windows x64.
+            **ArrangeIt 2.2.1** — local-first file organizer for Windows x64.
 
-            Run `ArrangeIt_2.2.0_x64-setup.exe`. It **upgrades 2.1.x in place**
+            Run `ArrangeIt_2.2.1_x64-setup.exe`. It **upgrades 2.2.0 in place**
             (same app id and install folder — you never end up with two copies).
 
-            ### Group folders, don't scatter them
-            2.1 could file folders into generic buckets — and that was the problem: a library
-            like `SFX/{typo,fx,booms}` was pulled apart into `Audio`, the thing the folders had
-            in common vanished, and the leftovers looked like the big folder had exploded.
+            ### You can see the folders
+            The file panel only ever listed files, so the moment a folder was
+            arranged — everything filed into `Audio`, `Images`, `Documents` — it
+            had nothing left to draw and said *"This folder is empty"* while a
+            dozen folders sat there. Turning dry run off and pressing the button
+            made the workspace look wiped.
 
-            - **Respect folders (on by default).** Files inside a folder that already holds
-              subfolders stay with it. A collection is a decision you already made; arranging
-              works on loose files and leaves collections whole. Switch it off to organise inside.
-            - **Emptied husks go to the Recycle Bin** — only truly empty directories, always
-              recoverable.
-            - **Grouping under one name you can read**, in the Folders card:
-                - **Similar** — `sfx booms` + `sfx fx` + `sfx typo` → **SFX/**
-                - **Purpose** — `foley` + `whooshes` + `ambience` → **Sound Effects/**
-                - **Kind** — `Renders` + `Captures` → **Videos/**
-                - **Year** — `2019 trip` + `old invoices` → **2019/**
-            - The panel names the container, how many folders join it, and whether it is **new**
-              or **existing**; an existing container keeps its own spelling. A lone folder only
-              gets a layer when a container already exists — otherwise it stays with the reason
-              printed (*alone in "Videos" — a layer for one folder is clutter*).
+            - **Folders are rows now**, above the files: file count, size, nested
+              folder count. Click one to open it.
+            - **Breadcrumbs navigate** — every part of the path is a button, `…`
+              jumps to the top of the drive, and there is a dedicated
+              *Choose a folder* button (Ctrl+O still works).
+            - **Up one folder** at the head of the list.
+            - **Honest empty state:** "empty" now means no files *and* no
+              subfolders; otherwise it reads *"7 folders · no loose files here —
+              open one below"*.
+            - **Subfolders** says what it does — it also reads the files inside
+              those folders.
 
             ### Unchanged
-            Everything from 2.0 and 2.1 — reuse of existing folders, duplicate merging, system-file
-            protection, the honest scan percentage, Smart, personas, habits, Ctrl+Z for files and
-            folders, the Explorer context menu.
+            Everything from 2.0–2.2 — respect for existing collections, folder
+            grouping (similar / purpose / kind / year), reuse and duplicate
+            merging, system-file protection, Smart, habits, Ctrl+Z, the Explorer
+            context menu.
 
           files: src-tauri/target/release/bundle/nsis/*.exe
           fail_on_unmatched_files: true

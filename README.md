@@ -11,8 +11,8 @@ Built with **Rust + Tauri 2** for the filesystem work and **React + TypeScript**
   <img src="./docs/brand/lockup-light.png" width="158" align="right" alt="ArrangeIt" />
 </picture>
 
-> ### ⬇ [Download ArrangeIt 2.2.0 for Windows (x64)](https://github.com/mubareksam/Arrangeit/releases/download/v2.2.0/ArrangeIt_2.2.0_x64-setup.exe)
-> Run `ArrangeIt_2.2.0_x64-setup.exe` — no Rust, Node or other tooling required.
+> ### ⬇ [Download ArrangeIt 2.2.1 for Windows (x64)](https://github.com/mubareksam/Arrangeit/releases/download/v2.2.1/ArrangeIt_2.2.1_x64-setup.exe)
+> Run `ArrangeIt_2.2.1_x64-setup.exe` — no Rust, Node or other tooling required.
 > Already on an older version? Just run it: the installer upgrades in place (same app id +
 > install folder), so you never end up with two copies.
 > The build is unsigned, so SmartScreen may ask for **More info → Run anyway**.
@@ -24,6 +24,29 @@ Built with **Rust + Tauri 2** for the filesystem work and **React + TypeScript**
  └───────────────┴────────────────────────────────────────────┴────────────────┘
     Ctrl+K opens the command palette from anywhere.
 ```
+
+## What's new in 2.2.1 — you can see the folders
+
+Two things were wrong with the file panel, and they were the same bug.
+
+It only ever listed **files**. So the moment a folder was arranged — every file
+filed into `Audio`, `Images`, `Documents` — the panel had nothing left to draw
+and announced *"This folder is empty"* while a dozen folders sat right there.
+Turning dry run off and pressing the button made the whole workspace look like
+it had been wiped.
+
+- **Folders are rows now**, above the files, with the file count, size and how
+  many folders are nested inside. Click one to open it.
+- **Breadcrumbs navigate** — every part of the path is a button, `…` jumps to
+  the top of the drive, and the toolbar has a dedicated *Choose a folder* button
+  instead of overloading the path (Ctrl+O still works).
+- **Up one folder** sits at the head of the list.
+- **An honest empty state.** "Empty" now means no files *and* no subfolders;
+  otherwise the panel says *"7 folders · no loose files here — open one below"*.
+- **Subfolders** is unchanged in behaviour but says what it does: it also *reads*
+  the files inside those folders. The browser demo starts with it on, since the
+  demo's files live in folders; the desktop app still scans flat first so a huge
+  Downloads opens instantly.
 
 ## What's new in 2.2.0 — group folders, don't scatter them
 
@@ -362,7 +385,7 @@ Desktop app (needs Rust 1.77+ and `cargo install tauri-cli@^2`):
 ```bash
 cargo tauri dev
 npm run icons        # regenerate every icon from the vector master
-cargo tauri build    # → src-tauri/target/release/bundle/nsis/ArrangeIt_2.2.0_x64-setup.exe
+cargo tauri build    # → src-tauri/target/release/bundle/nsis/ArrangeIt_2.2.1_x64-setup.exe
 ```
 
 ## How it works

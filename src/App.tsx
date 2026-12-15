@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AboutDialog, APP_VERSION } from "./components/AboutDialog";
 import { CommandPalette, type Command } from "./components/CommandPalette";
-import { FileList } from "./components/FileList";
+import { FileList, type FolderRow } from "./components/FileList";
 import { PreviewPane } from "./components/PreviewPane";
 import { TABS, THEMES, TopBar, type TabId } from "./components/TopBar";
 import { ArrangeTab, type ArrangePreset } from "./components/tabs/ArrangeTab";
@@ -36,7 +36,7 @@ import {
 } from "./lib/organizer/engine";
 import { DEMO_FOLDER_STYLES, DEMO_LOG, DEMO_ROOT, MOCK_FILES, MOCK_FOLDERS } from "./lib/organizer/mockData";
 import { recordHabits } from "./lib/organizer/memory";
-import { buildTree, topSegmentOf } from "./lib/organizer/tree";
+import { buildTree, childFolders, parentOf, topSegmentOf } from "./lib/organizer/tree";
 import { emptiedFolders, planFolderMoves, runnableFolderMoves, type FolderStrategy } from "./lib/organizer/folders";
 import {
   applyFolderStyle,
@@ -166,7 +166,9 @@ export default function App() {
     tauri ? new Set() : new Set(MOCK_FILES.slice(0, 6).map((f) => f.id)),
   );
   const [activeId, setActiveId] = useState<string | null>(tauri ? null : (MOCK_FILES[0]?.id ?? null));
-  const [recursive, setRecursive] = useState(false);
+  // The demo's files live in subfolders, so it opens with them read. The desktop
+  // app stays flat first: a huge Downloads scan must be instant.
+  const [recursive, setRecursive] = useState(() => !isTauri());
   /** Every directory under the root, from the last scan. */
   const [dirs, setDirs] = useState<string[]>([]);
   const [scanProgress, setScanProgress] = useState<ScanProgress | null>(null);
@@ -443,6 +445,36 @@ export default function App() {
 
   /** The folders that already exist — the plan is reconciled against these. */
   const tree = useMemo(() => buildTree(files, root, dirs), [files, root, dirs]);
+
+  /**
+   * The folders sitting in the folder being arranged. They are listed above the
+   * files and open on click — the panel used to show files only, so a folder
+   * that had just been arranged (everything inside a new bucket) read as empty.
+   */
+  const childFolderRows = useMemo<FolderRow[]>(
+    () => childFolders(folders, tree, root),
+    [folders, root, tree],
+  );
+
+  const parentPath = useMemo(() => parentOf(root), [root]);
+  const canGoUp = Boolean(parentPath) && (tauri || root.toLowerCase() !== DEMO_ROOT.toLowerCase());
+
+  const openFolder = useCallback(
+    async (path: string) => {
+      if (!path) return;
+      if (!tauri) {
+        const base = DEMO_ROOT.toLowerCase();
+        const target = path.toLowerCase();
+        if (target !== base && !target.startsWith(`${base}\\`) && !target.startsWith(`${base}/`)) {
+          showToast("That folder is outside the demo — install the desktop app to browse your PC.");
+          return;
+        }
+      }
+      if (path.toLowerCase() === root.toLowerCase()) return;
+      await scanInto(path);
+    },
+    [root, scanInto, showToast, tauri],
+  );
 
   const plan = useMemo(
     () =>
@@ -1390,6 +1422,7 @@ export default function App() {
         root={root}
         demo={!tauri}
         onPick={() => void chooseFolder()}
+        onOpen={(path) => void openFolder(path)}
         onScan={runScan}
         busy={busy}
         theme={theme}
@@ -1421,6 +1454,10 @@ export default function App() {
             onToggleAutoPreview={setAutoPreview}
             onFocusFile={focusAndSelect}
             onPick={() => void chooseFolder()}
+            folders={childFolderRows}
+            onOpenFolder={(path) => void openFolder(path)}
+            canUp={canGoUp}
+            onUp={() => void openFolder(parentPath)}
             onRecursiveChange={(value) => {
               setRecursive(value);
               if (root) void scanInto(root);

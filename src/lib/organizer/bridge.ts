@@ -17,7 +17,7 @@ import type {
   UndoOp,
   UndoRecord,
 } from "./types";
-import { MOCK_FILES, MOCK_FOLDERS } from "./mockData";
+import { DEMO_ROOT, MOCK_FILES, MOCK_FOLDERS } from "./mockData";
 import { humanBytes, styleSteps, uid } from "./engine";
 
 export function isTauri(): boolean {
@@ -99,6 +99,22 @@ export async function startupFolder(): Promise<string | null> {
   }
 }
 
+/**
+ * The demo's "disk". The browser build has no filesystem, so the seeded folders
+ * stand in for one — including browsing into them, so the folder list, the
+ * breadcrumbs and the Up button behave the same as they do on Windows.
+ */
+const DEMO_DIRS = MOCK_FOLDERS.map((folder) => folder.name);
+
+function demoRelative(path: string): string {
+  const base = DEMO_ROOT.toLowerCase();
+  const normalized = (path || "").replace(/\//g, "\\").replace(/\\+$/, "");
+  const lower = normalized.toLowerCase();
+  if (lower === base) return "";
+  if (!lower.startsWith(`${base}\\`)) return "";
+  return normalized.slice(DEMO_ROOT.length + 1);
+}
+
 export async function scanFolder(path: string, recursive = true, hash = false): Promise<ScanResult> {
   const started = performance.now();
   if (isTauri()) {
@@ -123,12 +139,22 @@ export async function scanFolder(path: string, recursive = true, hash = false): 
     for (const listener of demoProgress) listener(progress);
   }
   for (const listener of demoProgress) listener({ stage: "done", done: total, total, current: "" });
+  const rel = demoRelative(path);
+  const scopeRoot = rel ? `${DEMO_ROOT}\\${rel.replace(/\//g, "\\")}` : DEMO_ROOT;
+  const scoped = rel
+    ? MOCK_FILES.filter((file) => file.folder.toLowerCase() === rel.toLowerCase()).map((file) => ({
+        ...file,
+        path: `${scopeRoot}\\${file.name}`,
+        folder: rel,
+      }))
+    : MOCK_FILES.map((file) => ({ ...file }));
+
   return {
-    files: MOCK_FILES.map((f) => ({ ...f })),
-    root: "C:\\Users\\Sam\\Desktop",
+    files: rel || recursive ? scoped : scoped.filter((file) => file.folder === baseNameOf(DEMO_ROOT)),
+    root: scopeRoot,
     elapsedMs: Math.round(performance.now() - started),
     truncated: false,
-    dirs: [],
+    dirs: rel ? [] : DEMO_DIRS,
   };
 }
 
@@ -145,12 +171,18 @@ export async function listFolders(path: string): Promise<FolderEntry[]> {
     return invokeTauri<FolderEntry[]>("list_folders", { path });
   }
   await wait(120);
+  const rel = demoRelative(path);
+  if (rel) return [];
   return MOCK_FOLDERS.map((folder) => ({
     name: folder.name,
-    path: `C:\\Users\\Sam\\Desktop\\${folder.name}`,
+    path: `${DEMO_ROOT}\\${folder.name}`,
     files: folder.count,
     bytes: folder.bytes,
   }));
+}
+
+function baseNameOf(path: string): string {
+  return path.split(/[\\/]+/).filter(Boolean).pop() ?? path;
 }
 
 export interface FileInfo {

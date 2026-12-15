@@ -187,6 +187,12 @@ top-level `Images` can land in `Pictures` — and returns `{ map, reuse, merges,
 
 `folders.ts`
 
+`tree.ts` also owns `childFolders()` — the folders the file panel lists above the
+files — and `parentOf()` for the Up button and breadcrumbs. The panel used to
+render files only, which is why an arranged folder (everything inside a bucket)
+looked empty; a folder is now a row you can open, and "empty" means no files and
+no subfolders.
+
 Plans *directory* moves, and groups related folders under one container. The pipeline is
 intents → groups → moves:
 
