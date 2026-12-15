@@ -36,12 +36,14 @@ import {
 } from "./lib/organizer/engine";
 import { DEMO_FOLDER_STYLES, DEMO_LOG, DEMO_ROOT, MOCK_FILES, MOCK_FOLDERS } from "./lib/organizer/mockData";
 import { recordHabits } from "./lib/organizer/memory";
-import { buildTree } from "./lib/organizer/tree";
+import { buildTree, topSegmentOf } from "./lib/organizer/tree";
+import { planFolderMoves, runnableFolderMoves, type FolderStrategy } from "./lib/organizer/folders";
 import {
   applyFolderStyle,
   commitRename,
   deleteDuplicates,
   executeArrange,
+  executeFolderMoves,
   imageSignatures,
   isTauri,
   listFolders,
@@ -168,6 +170,22 @@ export default function App() {
   /** Every directory under the root, from the last scan. */
   const [dirs, setDirs] = useState<string[]>([]);
   const [scanProgress, setScanProgress] = useState<ScanProgress | null>(null);
+  const [folderStrategy, setFolderStrategyState] = useState<FolderStrategy>(() => {
+    try {
+      const saved = localStorage.getItem("arrangeit.folderStrategy");
+      return saved === "content" || saved === "year" ? saved : "off";
+    } catch {
+      return "off";
+    }
+  });
+  const setFolderStrategy = useCallback((next: FolderStrategy) => {
+    setFolderStrategyState(next);
+    try {
+      localStorage.setItem("arrangeit.folderStrategy", next);
+    } catch {
+      /* ignore */
+    }
+  }, []);
 
   /* ---- task registry (replaces the old shared `busy` boolean) ---- */
   const [tasks, setTasks] = useState<Task[]>([]);
@@ -435,6 +453,53 @@ export default function App() {
   );
   const items = plan.items;
   const summary = useMemo(() => summarizeArrange(items), [items]);
+
+  /**
+   * Organising the folders themselves. The file plan's own folders are off
+   * limits: moving a folder that is about to receive files would be a race.
+   */
+  const folderMoves = useMemo(() => {
+    if (folderStrategy === "off") return [];
+    const destinations = new Set<string>();
+    for (const folder of [...plan.created, ...plan.reuse.map((note) => note.to), ...plan.folders.values()]) {
+      const top = topSegmentOf(folder);
+      if (top) destinations.add(top.toLowerCase());
+    }
+    const existing = new Set(
+      [...tree.nodes.values()].filter((node) => node.depth === 1).map((node) => node.name.toLowerCase()),
+    );
+    return planFolderMoves(scopedFiles, root, tree, { strategy: folderStrategy, destinations, existing });
+  }, [folderStrategy, plan, root, scopedFiles, tree]);
+  const runnableFolders = useMemo(() => runnableFolderMoves(folderMoves), [folderMoves]);
+
+  const handleOrganiseFolders = useCallback(async () => {
+    if (runnableFolders.length === 0) return;
+    const task = beginTask(`Organising ${runnableFolders.length} folders`);
+    try {
+      const outcome = await executeFolderMoves(
+        root,
+        runnableFolders.map((move) => ({ from: move.from, to: move.to })),
+        rule.dryRun,
+      );
+      if (outcome.undo) pushUndo(outcome.undo);
+      pushLog(
+        rule.dryRun ? "arrange" : "arrange",
+        `${rule.dryRun ? "Dry run: " : ""}${outcome.performed} folder${outcome.performed === 1 ? "" : "s"} → ${new Set(runnableFolders.map((move) => move.to || "root")).size} container${new Set(runnableFolders.map((move) => move.to || "root")).size === 1 ? "" : "s"}`,
+        runnableFolders.map((move) => `${move.from} → ${move.target}`).join(", "),
+      );
+      if (!rule.dryRun) {
+        await scanInto(root, true);
+        showToast(`Organised ${outcome.performed} folders — Ctrl+Z to undo`);
+      } else {
+        showToast(`Dry run — ${runnableFolders.length} folders would move`);
+      }
+    } catch (error) {
+      pushLog("error", "Organising folders failed", String(error));
+      showToast("Could not move those folders", "error");
+    } finally {
+      endTask(task);
+    }
+  }, [beginTask, endTask, pushLog, pushUndo, root, rule.dryRun, runnableFolders, scanInto, showToast]);
 
   const baseGroups = useMemo(() => (scanned ? findDuplicates(files, dupOptions) : []), [files, dupOptions, scanned]);
   const duplicateGroups = useMemo(() => {
@@ -1089,6 +1154,28 @@ export default function App() {
       { id: "csv", label: "Export plan as CSV", group: "Actions", icon: "download", run: () => void exportPlan() },
       { id: "search", label: "Search files", group: "Actions", icon: "search", keys: "/", run: () => document.getElementById("file-search")?.focus() },
       {
+        id: "folders-by-type",
+        label: folderStrategy === "content" ? "Stop organising folders" : "Organise folders by content",
+        desc: "Move folders into the type they mostly hold — Images/, Videos/, Code/…",
+        group: "Actions",
+        icon: "folder",
+        run: () => {
+          setFolderStrategy(folderStrategy === "content" ? "off" : "content");
+          setTab("arrange");
+        },
+      },
+      {
+        id: "folders-by-year",
+        label: folderStrategy === "year" ? "Stop organising folders by year" : "Organise folders by year",
+        desc: "Group folders under the year their contents belong to",
+        group: "Actions",
+        icon: "clock",
+        run: () => {
+          setFolderStrategy(folderStrategy === "year" ? "off" : "year");
+          setTab("arrange");
+        },
+      },
+      {
         id: "refresh-icons",
         label: "Refresh Windows icons",
         desc: "Taskbar or folder icon still showing the old artwork? This flushes the shell cache",
@@ -1320,6 +1407,10 @@ export default function App() {
             files={scopedFiles}
             plan={plan}
             recursive={recursive}
+            folderMoves={folderMoves}
+            folderStrategy={folderStrategy}
+            onFolderStrategy={setFolderStrategy}
+            onOrganiseFolders={() => void handleOrganiseFolders()}
           />
         ) : null}
 

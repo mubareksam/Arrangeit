@@ -125,6 +125,11 @@ pub fn sanitize_segment(value: &str) -> String {
 
 /// Rename with a copy+delete fallback so moves across volumes still work.
 pub fn move_file(from: &Path, to: &Path) -> std::io::Result<()> {
+    // Undo replays an `UndoOp` through this function, and a moved folder is an
+    // `UndoOp` too: rename it back rather than trying to copy a directory.
+    if from.is_dir() {
+        return std::fs::rename(from, to);
+    }
     match std::fs::rename(from, to) {
         Ok(()) => Ok(()),
         Err(_) => {
