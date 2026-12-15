@@ -88,6 +88,12 @@ const SEEDS: Seed[] = [
   ["capture-02.mp4", "Screen recordings", 9_400_000, "2023-09-12T09:00:00"],
   ["beach.jpg", "2023 Photos", 4_200_000, "2023-07-02T10:00:00"],
   ["harbour.jpg", "2023 Photos", 3_800_000, "2023-07-03T10:00:00"],
+
+  // Three folders that only differ by one word — "Similar" groups them into SFX/.
+  ["boom-01.wav", "sfx booms", 1_240_000, "2023-05-02T10:00:00"],
+  ["boom-02.wav", "sfx booms", 1_180_000, "2023-05-02T10:05:00"],
+  ["whoosh-01.wav", "sfx fx", 640_000, "2023-05-03T10:00:00"],
+  ["typo-01.wav", "sfx typo", 210_000, "2023-05-04T10:00:00"],
 ];
 
 function seedToFile([name, folder, size, modified, extra]: Seed, index: number): AppFile {

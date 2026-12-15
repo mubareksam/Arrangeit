@@ -37,7 +37,7 @@ import {
 import { DEMO_FOLDER_STYLES, DEMO_LOG, DEMO_ROOT, MOCK_FILES, MOCK_FOLDERS } from "./lib/organizer/mockData";
 import { recordHabits } from "./lib/organizer/memory";
 import { buildTree, topSegmentOf } from "./lib/organizer/tree";
-import { planFolderMoves, runnableFolderMoves, type FolderStrategy } from "./lib/organizer/folders";
+import { emptiedFolders, planFolderMoves, runnableFolderMoves, type FolderStrategy } from "./lib/organizer/folders";
 import {
   applyFolderStyle,
   commitRename,
@@ -173,7 +173,10 @@ export default function App() {
   const [folderStrategy, setFolderStrategyState] = useState<FolderStrategy>(() => {
     try {
       const saved = localStorage.getItem("arrangeit.folderStrategy");
-      return saved === "content" || saved === "year" ? saved : "off";
+      // "content" was 2.1's name for "kind".
+      if (saved === "content") return "kind";
+      if (saved === "similar" || saved === "purpose" || saved === "kind" || saved === "year") return saved;
+      return "off";
     } catch {
       return "off";
     }
@@ -448,6 +451,7 @@ export default function App() {
         reuse: rule.reuseExisting !== false,
         merge: rule.mergeDuplicates !== false,
         protect: rule.protectSystem !== false,
+        respectFolders: rule.respectFolders !== false,
       }),
     [scopedFiles, rule, root, tree],
   );
@@ -458,8 +462,8 @@ export default function App() {
    * Organising the folders themselves. The file plan's own folders are off
    * limits: moving a folder that is about to receive files would be a race.
    */
-  const folderMoves = useMemo(() => {
-    if (folderStrategy === "off") return [];
+  const folderPlan = useMemo(() => {
+    if (folderStrategy === "off") return { moves: [], groups: [] };
     const destinations = new Set<string>();
     for (const folder of [...plan.created, ...plan.reuse.map((note) => note.to), ...plan.folders.values()]) {
       const top = topSegmentOf(folder);
@@ -470,7 +474,8 @@ export default function App() {
     );
     return planFolderMoves(scopedFiles, root, tree, { strategy: folderStrategy, destinations, existing });
   }, [folderStrategy, plan, root, scopedFiles, tree]);
-  const runnableFolders = useMemo(() => runnableFolderMoves(folderMoves), [folderMoves]);
+  const folderMoves = folderPlan.moves;
+  const runnableFolders = useMemo(() => runnableFolderMoves(folderPlan), [folderPlan]);
 
   const handleOrganiseFolders = useCallback(async () => {
     if (runnableFolders.length === 0) return;
@@ -483,7 +488,7 @@ export default function App() {
       );
       if (outcome.undo) pushUndo(outcome.undo);
       pushLog(
-        rule.dryRun ? "arrange" : "arrange",
+        "arrange",
         `${rule.dryRun ? "Dry run: " : ""}${outcome.performed} folder${outcome.performed === 1 ? "" : "s"} → ${new Set(runnableFolders.map((move) => move.to || "root")).size} container${new Set(runnableFolders.map((move) => move.to || "root")).size === 1 ? "" : "s"}`,
         runnableFolders.map((move) => `${move.from} → ${move.target}`).join(", "),
       );
@@ -633,12 +638,22 @@ export default function App() {
         );
         if (learned > 0) pushLog("arrange", `Remembered ${learned} placements`, "Smart will prefer these folders next time");
 
-        // Folders a merge emptied go to the Recycle Bin — that is the "clean up
-        // the crowded folders" half of the feature, and it is recoverable.
-        if (plan.prunable.length > 0) {
-          const pruned = await pruneEmptyFolders(root, plan.prunable);
+        // Folders that this run emptied are husks: the files have a new home and
+        // an empty `sfx typo` next to `Audio` is exactly the clutter we are here
+        // to remove. Merged duplicates go too. Both only ever touch empty
+        // directories, through the Recycle Bin.
+        const movedIds = new Set(items.filter((i) => i.status === "ok").map((i) => i.file.id));
+        const nextFiles = snapshot.map((file) => {
+          const target = items.find((item) => item.file.id === file.id && item.status === "ok");
+          return target ? { ...file, path: target.targetPath } : file;
+        });
+        const husks = emptiedFolders(snapshot, nextFiles, root, movedIds);
+        const candidates = [...new Set([...plan.prunable, ...husks])];
+
+        if (candidates.length > 0) {
+          const pruned = await pruneEmptyFolders(root, candidates);
           if (pruned.removed.length > 0) {
-            pushLog("arrange", `Consolidated ${pruned.removed.length} duplicate folders`, pruned.removed.join(", "));
+            pushLog("arrange", `Removed ${pruned.removed.length} emptied folder${pruned.removed.length === 1 ? "" : "s"}`, pruned.removed.join(", "));
             await scanInto(root, true);
           } else if (pruned.kept.length > 0) {
             pushLog("style", `${pruned.kept.length} duplicate folders still hold files`, pruned.kept.join(", "));
@@ -1154,13 +1169,35 @@ export default function App() {
       { id: "csv", label: "Export plan as CSV", group: "Actions", icon: "download", run: () => void exportPlan() },
       { id: "search", label: "Search files", group: "Actions", icon: "search", keys: "/", run: () => document.getElementById("file-search")?.focus() },
       {
+        id: "folders-similar",
+        label: folderStrategy === "similar" ? "Stop grouping folders" : "Group folders by similar name",
+        desc: "sfx typo + sfx fx + sfx booms → SFX/",
+        group: "Actions",
+        icon: "layers",
+        run: () => {
+          setFolderStrategy(folderStrategy === "similar" ? "off" : "similar");
+          setTab("arrange");
+        },
+      },
+      {
+        id: "folders-purpose",
+        label: folderStrategy === "purpose" ? "Stop grouping folders" : "Group folders by purpose",
+        desc: "foley + whooshes + ambience → Sound Effects/",
+        group: "Actions",
+        icon: "sparkles",
+        run: () => {
+          setFolderStrategy(folderStrategy === "purpose" ? "off" : "purpose");
+          setTab("arrange");
+        },
+      },
+      {
         id: "folders-by-type",
-        label: folderStrategy === "content" ? "Stop organising folders" : "Organise folders by content",
-        desc: "Move folders into the type they mostly hold — Images/, Videos/, Code/…",
+        label: folderStrategy === "kind" ? "Stop organising folders" : "Organise folders by kind",
+        desc: "Move folders into the kind they mostly hold — Images/, Videos/, Code/…",
         group: "Actions",
         icon: "folder",
         run: () => {
-          setFolderStrategy(folderStrategy === "content" ? "off" : "content");
+          setFolderStrategy(folderStrategy === "kind" ? "off" : "kind");
           setTab("arrange");
         },
       },
@@ -1408,6 +1445,7 @@ export default function App() {
             plan={plan}
             recursive={recursive}
             folderMoves={folderMoves}
+            folderGroups={folderPlan.groups}
             folderStrategy={folderStrategy}
             onFolderStrategy={setFolderStrategy}
             onOrganiseFolders={() => void handleOrganiseFolders()}

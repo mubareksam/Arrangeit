@@ -152,6 +152,12 @@ export interface ArrangeRule {
   mergeDuplicates?: boolean;
   /** Leave Windows / tool files exactly where they are (default on). */
   protectSystem?: boolean;
+  /**
+   * Files inside a folder that already holds subfolders stay with it, so a
+   * collection (`SFX/{typo,fx,booms}`) is never dissolved into root-level
+   * buckets just because it was scanned recursively. Default on.
+   */
+  respectFolders?: boolean;
 }
 
 /** What smart arrange is allowed to do. */

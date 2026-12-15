@@ -14,7 +14,7 @@ import {
 } from "../../lib/organizer/structures";
 import { smartPlan } from "../../lib/organizer/smart";
 import type { ArrangePlan } from "../../lib/organizer/engine";
-import { runnableFolderMoves, type FolderMove, type FolderStrategy } from "../../lib/organizer/folders";
+import { runnableFolderMoves, type FolderGroup, type FolderMove, type FolderStrategy } from "../../lib/organizer/folders";
 import { forgetHabits } from "../../lib/organizer/memory";
 import {
   DEFAULT_SIZE_RANGES,
@@ -129,6 +129,7 @@ export function ArrangeTab({
   plan,
   recursive,
   folderMoves,
+  folderGroups,
   folderStrategy,
   onFolderStrategy,
   onOrganiseFolders,
@@ -151,6 +152,8 @@ export function ArrangeTab({
   recursive: boolean;
   /** Planned moves of the folders themselves. */
   folderMoves: FolderMove[];
+  /** The containers those moves create or join. */
+  folderGroups: FolderGroup[];
   folderStrategy: FolderStrategy;
   onFolderStrategy: (strategy: FolderStrategy) => void;
   onOrganiseFolders: () => void;
@@ -522,6 +525,15 @@ export function ArrangeTab({
             >
               Protect
             </button>
+            <button
+              className="chip"
+              data-active={rule.respectFolders !== false}
+              aria-pressed={rule.respectFolders !== false}
+              title="Never pull a collection apart: files inside a folder that already has subfolders stay with it (SFX/{typo,fx,booms} is left whole)"
+              onClick={() => patch({ respectFolders: rule.respectFolders === false })}
+            >
+              Respect folders
+            </button>
           </div>
 
           <div className="house-body">
@@ -573,6 +585,16 @@ export function ArrangeTab({
               </div>
             ) : null}
 
+            {plan.keptInFolders.length > 0 ? (
+              <div className="house-row">
+                <span className="house-tag keep">Kept whole</span>
+                <span className="hint ellipsis">
+                  {plan.keptInFolders.length} file{plan.keptInFolders.length === 1 ? "" : "s"} stay inside their own folder
+                  {[...new Set(plan.keptInFolders.map((entry) => entry.folder))].slice(0, 3).map((folder) => ` · ${folder}`)}
+                </span>
+              </div>
+            ) : null}
+
             {plan.protectedFiles.length > 0 ? (
               <div className="house-row">
                 <span className="house-tag safe">Left alone</span>
@@ -606,28 +628,46 @@ export function ArrangeTab({
             </span>
             <span className="spacer" />
             <Segmented
-              ariaLabel="Organise folders"
+              ariaLabel="Group folders"
               value={folderStrategy}
               onChange={(next) => onFolderStrategy(next as FolderStrategy)}
               options={[
                 { id: "off", label: "Off" },
-                { id: "content", label: "By content" },
-                { id: "year", label: "By year" },
+                { id: "similar", label: "Similar" },
+                { id: "purpose", label: "Purpose" },
+                { id: "kind", label: "Kind" },
+                { id: "year", label: "Year" },
               ]}
             />
           </div>
 
           {folderStrategy === "off" ? (
             <span className="hint">
-              Off — Arranging moves files, not folders. Turn this on to file whole folders into
-              containers ("2024 Photos", "Scans", "Old renders") instead of leaving them in a flat pile.
+              Off — Arranging moves files, not folders. Turn this on to group related folders under one
+              container: <em>sfx typo</em> + <em>sfx fx</em> + <em>sfx booms</em> → <b>SFX/</b>, or{" "}
+              <em>foley</em> + <em>whooshes</em> → <b>Sound Effects/</b>.
             </span>
           ) : (
             <div className="folderplan-body">
+              {folderGroups.length > 0 ? (
+                <div className="folderplan-groups">
+                  {folderGroups.slice(0, 3).map((group) => (
+                    <span key={group.container} className="folderplan-group" title={group.reason}>
+                      <Icon name="folder" size={11} />
+                      <b className="ellipsis">{group.container}</b>
+                      <span className="folderplan-group-count">
+                        {group.members.length} folder{group.members.length === 1 ? "" : "s"} · {group.files}
+                      </span>
+                      {group.existing ? <span className="folderplan-badge">existing</span> : <span className="folderplan-badge new">new</span>}
+                    </span>
+                  ))}
+                  {folderGroups.length > 3 ? <span className="hint">+{folderGroups.length - 3} more containers</span> : null}
+                </div>
+              ) : null}
+
               {folderMoves.length === 0 ? (
                 <span className="hint">
-                  No folders to {folderStrategy === "content" ? "group by content" : "group by year"} here — nothing at the top
-                  level qualifies.
+                  No folders to group here — nothing at the top level qualifies for “{folderStrategy}”.
                 </span>
               ) : (
                 folderMoves.slice(0, 6).map((move) => (

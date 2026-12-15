@@ -3518,3 +3518,66 @@ button.brand:focus-visible {
   min-width: 0;
   font-size: 10px;
 }
+
+/* Grouped containers inside the folder plan. */
+.folderplan-groups {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 1px 0 5px;
+}
+
+.folderplan-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  height: 21px;
+  padding: 0 8px;
+  font-size: 10.5px;
+  border-radius: 7px;
+  border: 1px solid color-mix(in srgb, var(--accent) 34%, transparent);
+  background: color-mix(in srgb, var(--accent) 9%, transparent);
+  color: var(--text-2);
+}
+
+.folderplan-group b {
+  color: var(--text-1);
+  font-weight: 600;
+}
+
+.folderplan-group svg {
+  color: var(--accent);
+}
+
+.folderplan-group-count {
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.folderplan-badge {
+  font-size: 9px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  padding: 1px 4px;
+  border-radius: 4px;
+  color: var(--text-3);
+  border: 1px solid var(--border-soft);
+}
+
+.folderplan-badge.new {
+  color: #7dd3fc;
+  border-color: color-mix(in srgb, #7dd3fc 38%, transparent);
+}
+
+.house-tag.keep {
+  color: #c4b5fd;
+  border-color: color-mix(in srgb, #c4b5fd 38%, transparent);
+  background: color-mix(in srgb, #c4b5fd 9%, transparent);
+}
+
+/* Five strategies need to fit on one line. */
+.folderplan-head .segmented button {
+  font-size: 10px;
+  padding: 0 6px;
+}
