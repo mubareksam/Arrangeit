@@ -187,6 +187,30 @@ top-level `Images` can land in `Pictures` — and returns `{ map, reuse, merges,
 
 `folders.ts`
 
+Plans *directory* moves, and groups related folders under one container. The pipeline is
+intents → groups → moves:
+
+1. `folderCandidates()` reads each top-level folder: file count, bytes, dominant category (60 %),
+   dominant year, **purpose** from its name, name tokens, and whether it is a *collection* (has
+   subfolders).
+2. Each candidate gets an **intent**: the container it would join.
+   - `similar` — folders are clustered by shared name tokens (`sharedStem`), container = the stem
+     (`sfx booms` + `sfx fx` → `SFX`; short lower-case stems are acronyms and get upper-cased).
+   - `purpose` — the purpose vocabulary maps words to containers (`foley`, `whooshes`, `ambience` →
+     `Sound Effects`; `client`, `invoices` → `Business`; `screen recordings` → `Footage`).
+   - `kind` — the dominant file category, preferring a container that already exists for it
+     (`Camera Roll` for images).
+   - `year` — the dominant year, from the files, falling back to a year in the name.
+3. Groups are only kept when they are worth a layer: **≥ 2 members or an existing container**. An
+   existing container keeps its own spelling. Guards: never a destination of the file plan, never a
+   protected folder, never a folder into itself or its own child, never where a folder of that name
+   already exists, never an empty folder.
+
+`respectFolders` (default on) lives in `engine.ts`: files inside a folder that already has subfolders
+are **not lifted out**, so a collection is never dissolved into root-level buckets. The exception is a
+duplicate folder being consolidated (its files must move for the merge to work). `emptiedFolders()`
+then reports the husks a run leaves behind, and `prune_empty_folders` puts them in the Recycle Bin.
+
 Plans *directory* moves — the layer 2.0.0 left alone. `folderCandidates()` reads each top-level
 folder (file count, bytes, dominant category at a 60 % threshold, dominant year), and
 `planFolderMoves(files, root, tree, { strategy, destinations, existing })` turns that into moves for

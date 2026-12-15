@@ -11,8 +11,8 @@ Built with **Rust + Tauri 2** for the filesystem work and **React + TypeScript**
   <img src="./docs/brand/lockup-light.png" width="158" align="right" alt="ArrangeIt" />
 </picture>
 
-> ### ⬇ [Download ArrangeIt 2.1.0 for Windows (x64)](https://github.com/mubareksam/Arrangeit/releases/download/v2.1.0/ArrangeIt_2.1.0_x64-setup.exe)
-> Run `ArrangeIt_2.1.0_x64-setup.exe` — no Rust, Node or other tooling required.
+> ### ⬇ [Download ArrangeIt 2.2.0 for Windows (x64)](https://github.com/mubareksam/Arrangeit/releases/download/v2.2.0/ArrangeIt_2.2.0_x64-setup.exe)
+> Run `ArrangeIt_2.2.0_x64-setup.exe` — no Rust, Node or other tooling required.
 > Already on an older version? Just run it: the installer upgrades in place (same app id +
 > install folder), so you never end up with two copies.
 > The build is unsigned, so SmartScreen may ask for **More info → Run anyway**.
@@ -24,6 +24,34 @@ Built with **Rust + Tauri 2** for the filesystem work and **React + TypeScript**
  └───────────────┴────────────────────────────────────────────┴────────────────┘
     Ctrl+K opens the command palette from anywhere.
 ```
+
+## What's new in 2.2.0 — group folders, don't scatter them
+
+2.1 could file folders into buckets, and that was the problem: a library like `SFX/{typo,fx,booms}`
+was pulled apart into generic `Audio`, the thing the folders had in common disappeared, and what was
+left looked like the big folder had exploded into empty husks.
+
+**Nothing collects the wrong way round any more.**
+
+- **Respect folders (on by default).** Files inside a folder that already holds subfolders stay with
+  it. A collection is a decision you already made; arranging works on the loose files and leaves the
+  collection whole. Turn the switch off to organise *inside* it.
+- **Emptied husks go to the Recycle Bin.** A folder that this run emptied does not linger next to the
+  bucket its files moved to — only truly empty directories, and always recoverable.
+
+**And folders are grouped under one name you can read.** Four strategies, in the *Folders* card:
+
+| strategy | container | example |
+| --- | --- | --- |
+| **Similar** | the name they share | `sfx booms` + `sfx fx` + `sfx typo` → **SFX/** |
+| **Purpose** | what they are for | `foley` + `whooshes` + `ambience` → **Sound Effects/** |
+| **Kind** | the files inside | `Renders` + `Captures` → **Videos/** |
+| **Year** | when the contents are from | `2019 trip` + `old invoices` → **2019/** |
+
+The panel shows the container, how many folders join it, and whether it is **new** or **existing** —
+and an existing container keeps its own spelling (`sfx` stays `sfx`). A single folder is only given a
+layer when a container already exists; otherwise it stays put with the reason printed
+(*alone in "Videos" — a layer for one folder is clutter*).
 
 ## What's new in 2.1.0 — organise the folders too
 
@@ -334,7 +362,7 @@ Desktop app (needs Rust 1.77+ and `cargo install tauri-cli@^2`):
 ```bash
 cargo tauri dev
 npm run icons        # regenerate every icon from the vector master
-cargo tauri build    # → src-tauri/target/release/bundle/nsis/ArrangeIt_2.1.0_x64-setup.exe
+cargo tauri build    # → src-tauri/target/release/bundle/nsis/ArrangeIt_2.2.0_x64-setup.exe
 ```
 
 ## How it works

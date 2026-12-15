@@ -31,7 +31,15 @@ import {
   type StyleStep,
 } from "./types";
 import { structurePlan } from "./structures";
-import { buildTree, reconcileFolders, relFolder, type FolderTree, type MergeNote, type ReuseNote } from "./tree";
+import {
+  buildTree,
+  duplicateFolders,
+  reconcileFolders,
+  relFolder,
+  type FolderTree,
+  type MergeNote,
+  type ReuseNote,
+} from "./tree";
 import { protectionOf } from "./protected";
 import { categoryFolder, classify as classifyFile } from "./taxonomy";
 import { smartPlan } from "./smart";
@@ -268,12 +276,16 @@ export interface ArrangePlanOptions {
   merge?: boolean;
   /** Leave Windows / tool files where they are (default on). */
   protect?: boolean;
+  /** Keep files inside a folder that already has subfolders (default on). */
+  respectFolders?: boolean;
 }
 
 export interface ArrangePlan {
   items: ArrangeItem[];
   /** Files deliberately left alone. */
   protectedFiles: { file: AppFile; reason: string }[];
+  /** Files left inside their own folder because that folder is a collection. */
+  keptInFolders: { file: AppFile; folder: string }[];
   /** Planned folders that will write into an existing one. */
   reuse: ReuseNote[];
   /** Duplicate folders to consolidate. */
@@ -306,13 +318,51 @@ export function arrangePlan(
 
   /* ---- 1. leave the system alone ---------------------------------- */
 
+  const respect = options.respectFolders ?? true;
+  const tree = options.tree ?? buildTree(files, root);
+
+  // Folders that already hold subfolders are collections, not loose files: a
+  // `SFX/{typo,fx,booms}` library must not be pulled apart into root-level
+  // buckets. The one exception is a duplicate folder this run is consolidating —
+  // its files have to move for the merge to work.
+  const collections = new Set<string>();
+  const mergeSources = new Set<string>();
+  if (respect) {
+    for (const file of files) {
+      const parts = relFolder(file.path, root).split("/").filter(Boolean);
+      if (parts.length >= 2) collections.add(parts[0].toLowerCase());
+    }
+    for (const node of tree.nodes.values()) {
+      if (node.depth >= 2) {
+        const top = node.rel.split("/")[0];
+        if (top) collections.add(top.toLowerCase());
+      }
+    }
+    for (const group of duplicateFolders(tree)) {
+      const ranked = [...group.nodes].sort((a, b) => b.files - a.files || a.name.length - b.name.length);
+      for (const node of ranked.slice(1)) {
+        const top = node.rel.split("/")[0];
+        if (top) mergeSources.add(top.toLowerCase());
+      }
+    }
+  }
+
   const movable: AppFile[] = [];
   const protectedFiles: { file: AppFile; reason: string }[] = [];
+  const keptInFolders: { file: AppFile; folder: string }[] = [];
   for (const file of files) {
+    const rel = relFolder(file.path, root);
     if (protect) {
-      const protection = protectionOf(file, relFolder(file.path, root));
+      const protection = protectionOf(file, rel);
       if (protection) {
         protectedFiles.push({ file, reason: protection.reason });
+        continue;
+      }
+    }
+    if (respect) {
+      const top = rel.split("/")[0] ?? "";
+      if (top && collections.has(top.toLowerCase()) && !mergeSources.has(top.toLowerCase())) {
+        keptInFolders.push({ file, folder: top });
         continue;
       }
     }
@@ -325,7 +375,6 @@ export function arrangePlan(
 
   /* ---- 3. what the disk already has ------------------------------- */
 
-  const tree = options.tree ?? buildTree(files, root);
   const reconciled = reconcileFolders([...new Set(raw.values())], tree, { reuse, merge });
 
   const folders = new Map<string, string>();
@@ -384,6 +433,7 @@ export function arrangePlan(
   return {
     items: meaningful,
     protectedFiles,
+    keptInFolders,
     reuse: reconciled.reuse,
     merges: reconciled.merges,
     created: reconciled.created,
