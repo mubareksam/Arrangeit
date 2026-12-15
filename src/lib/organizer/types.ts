@@ -158,6 +158,12 @@ export interface ArrangeRule {
    * buckets just because it was scanned recursively. Default on.
    */
   respectFolders?: boolean;
+  /**
+   * Send folders this run emptied to the Recycle Bin. Off by default: the folder
+   * you arranged *from* is structure you made, and an undo cannot bring back a
+   * directory that no longer exists.
+   */
+  cleanupEmptied?: boolean;
 }
 
 /** What smart arrange is allowed to do. */

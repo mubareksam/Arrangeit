@@ -133,6 +133,8 @@ export function ArrangeTab({
   folderStrategy,
   onFolderStrategy,
   onOrganiseFolders,
+  lastRun,
+  onUndo,
 }: {
   rule: ArrangeRule;
   setRule: (next: ArrangeRule) => void;
@@ -157,6 +159,9 @@ export function ArrangeTab({
   folderStrategy: FolderStrategy;
   onFolderStrategy: (strategy: FolderStrategy) => void;
   onOrganiseFolders: () => void;
+  /** What the last real run did, so an empty plan still explains itself. */
+  lastRun?: { count: number; folders: number; action: "move" | "copy"; emptied?: number } | null;
+  onUndo: () => void;
 }) {
   const patch = (next: Partial<ArrangeRule>) => setRule({ ...rule, ...next });
   const collisions = items.filter((i) => i.status === "collision").length;
@@ -255,6 +260,33 @@ export function ArrangeTab({
       </div>
 
       <div className="panel-body">
+        {items.length === 0 && lastRun && lastRun.count > 0 ? (
+          <div className="runresult">
+            <span className="runresult-ico" aria-hidden="true">
+              <Icon name="check" size={13} strokeWidth={2.6} />
+            </span>
+            <span className="runresult-text">
+              <strong>
+                {lastRun.action === "move" ? "Moved" : "Copied"} {lastRun.count} file
+                {lastRun.count === 1 ? "" : "s"} into {lastRun.folders} folder
+                {lastRun.folders === 1 ? "" : "s"}
+              </strong>
+              <em>
+                Nothing is left to file here. Turn on “Subfolders” or open a folder on the left to keep going.
+              </em>
+              {lastRun.emptied ? (
+                <em className="runresult-note">
+                  {lastRun.emptied} folder{lastRun.emptied === 1 ? "" : "s"} you arranged from {lastRun.emptied === 1 ? "is" : "are"} now
+                  empty and kept — “Remove empties” in The house clears them.
+                </em>
+              ) : null}
+            </span>
+            <button className="btn sm ghost" onClick={onUndo} title="Undo this run (Ctrl+Z)">
+              <Icon name="undo" size={12} /> Undo
+            </button>
+          </div>
+        ) : null}
+
         <div className="pad stack">
           <div className="modes" role="group" aria-label="Arrange by">
             {MODES.map((mode) => (
@@ -527,6 +559,15 @@ export function ArrangeTab({
             </button>
             <button
               className="chip"
+              data-active={rule.cleanupEmptied === true}
+              aria-pressed={rule.cleanupEmptied === true}
+              title="Send the folders this run empties to the Recycle Bin. Off by default — a folder you made is structure, and a deleted directory is not something Ctrl+Z brings back."
+              onClick={() => patch({ cleanupEmptied: rule.cleanupEmptied !== true })}
+            >
+              Remove empties
+            </button>
+            <button
+              className="chip"
               data-active={rule.respectFolders !== false}
               aria-pressed={rule.respectFolders !== false}
               title="Never pull a collection apart: files inside a folder that already has subfolders stay with it (SFX/{typo,fx,booms} is left whole)"
@@ -778,7 +819,11 @@ export function ArrangeTab({
             {summary.length === 0 ? (
               <tr>
                 <td colSpan={3} style={{ color: "var(--text-3)", padding: "18px 12px", textAlign: "center" }}>
-                  {items.length === 0 ? "Select files to build a plan." : "Pick a rule to build a plan."}
+                  {items.length === 0
+                    ? lastRun && lastRun.count > 0
+                      ? "Everything is filed — nothing left to move."
+                      : "Select files to build a plan."
+                    : "Pick a rule to build a plan."}
                 </td>
               </tr>
             ) : (
@@ -841,14 +886,31 @@ export function ArrangeTab({
       </div>
 
       <div className="footbar">
-        {collisions > 0 ? <Badge tone="warn">{collisions} name clash</Badge> : <Badge tone="ok">plan ready</Badge>}
+        {collisions > 0 ? (
+          <Badge tone="warn">{collisions} name clash</Badge>
+        ) : items.length === 0 ? (
+          <Badge tone="ok">nothing to move</Badge>
+        ) : (
+          <Badge tone="ok">plan ready</Badge>
+        )}
         <span className="hint tnum">
-          {items.length} file{items.length === 1 ? "" : "s"} · {summary.length} folder
-          {summary.length === 1 ? "" : "s"} · {humanBytes(totalBytes)}
+          {items.length === 0
+            ? lastRun && lastRun.count > 0
+              ? "everything is filed"
+              : "no plan yet"
+            : `${items.length} file${items.length === 1 ? "" : "s"} · ${summary.length} folder${
+                summary.length === 1 ? "" : "s"
+              } · ${humanBytes(totalBytes)}`}
         </span>
         <span className="spacer" />
         <button className="btn primary" disabled={busy || items.length === 0} onClick={onApply}>
-          {busy ? "Working…" : rule.dryRun ? "Run dry run" : `${rule.action === "move" ? "Move" : "Copy"} ${items.length} files`}
+          {busy
+            ? "Working…"
+            : items.length === 0
+              ? "Nothing to move"
+              : rule.dryRun
+                ? "Run dry run"
+                : `${rule.action === "move" ? "Move" : "Copy"} ${items.length} files`}
         </button>
       </div>
     </div>

@@ -245,9 +245,20 @@ export default function App() {
   const [log, setLog] = useState<LogEntry[]>(() => (tauri ? [] : DEMO_LOG));
   const [undoStack, setUndoStack] = useState<UndoRecord[]>([]);
   const [toast, setToast] = useState<Toast | null>(null);
+  // The plan empties the moment a real run files everything away — this keeps the
+  // panel explaining what just happened instead of going blank.
+  const [lastRun, setLastRun] = useState<{
+    count: number;
+    folders: number;
+    action: "move" | "copy";
+    emptied?: number;
+  } | null>(null);
 
   const toastTimer = useRef<number | null>(null);
   const rollbacks = useRef(new Map<string, () => void>());
+  // Folders a run created, so Undo can put an emptied bucket in the Recycle Bin
+  // instead of leaving a hollow shell next to the folders it came from.
+  const undoCreated = useRef(new Map<string, string[]>());
   const scanSeq = useRef(0);
 
   /* ---------------- chrome ---------------- */
@@ -313,12 +324,14 @@ export default function App() {
   /* ---------------- scanning ---------------- */
 
   const scanInto = useCallback(
-    async (path: string, silent = false) => {
+    async (path: string, silent = false, recursiveOverride?: boolean) => {
       const run = scanSeq.current + 1;
       scanSeq.current = run;
       const task = beginTask("Scanning folder", true);
       try {
-        const result = await scanFolder(path, recursive, false);
+        // The "Subfolders" switch flips state and rescans in the same click, so the
+        // new value has to be handed in — the callback still closes over the old one.
+        const result = await scanFolder(path, recursiveOverride ?? recursive, false);
         // A newer scan (or a cancel) wins: stale results are dropped, never applied.
         if (isCancelled(task) || run !== scanSeq.current) return;
 
@@ -642,9 +655,13 @@ export default function App() {
       const snapshot = files;
       const outcome = await executeArrange(items, rule.action, rule.dryRun, root);
       pushUndo(outcome.undo);
-      if (outcome.undo) rollbacks.current.set(outcome.undo.id, () => setFiles(snapshot));
+      if (outcome.undo) {
+        rollbacks.current.set(outcome.undo.id, () => setFiles(snapshot));
+        undoCreated.current.set(outcome.undo.id, [...plan.created]);
+      }
 
       if (rule.dryRun) {
+        setLastRun(null);
         pushLog("arrange", `Dry run: ${items.length} files → ${summary.length} folders`, `${rule.mode} · ${rule.action}`);
         showToast(`Dry run — ${items.length} files would move into ${summary.length} folders`);
       } else {
@@ -661,6 +678,9 @@ export default function App() {
             return { ...file, folder: plan.targetFolder, path: `${root}\\${plan.targetFolder}\\${file.name}` };
           }),
         );
+        // The old listing is stale the moment files land in new buckets; the tree
+        // already knows about them, so clear it rather than show both for a beat.
+        setFolders([]);
         const listed = await listFolders(root);
         setFolders(listed);
 
@@ -679,7 +699,11 @@ export default function App() {
           const target = items.find((item) => item.file.id === file.id && item.status === "ok");
           return target ? { ...file, path: target.targetPath } : file;
         });
-        const husks = emptiedFolders(snapshot, nextFiles, root, movedIds);
+        // Emptied source folders are only removed when asked: the folder you
+        // arranged from is your structure, and a deleted directory is not
+        // something Ctrl+Z can bring back.
+        const leftEmpty = emptiedFolders(snapshot, nextFiles, root, movedIds);
+        const husks = rule.cleanupEmptied ? leftEmpty : [];
         const candidates = [...new Set([...plan.prunable, ...husks])];
 
         if (candidates.length > 0) {
@@ -692,6 +716,12 @@ export default function App() {
           }
         }
 
+        setLastRun({
+          count: outcome.performed,
+          folders: summary.length,
+          action: outcome.action,
+          emptied: rule.cleanupEmptied ? 0 : leftEmpty.length,
+        });
         showToast(`${outcome.action === "move" ? "Moved" : "Copied"} ${outcome.performed} files — Ctrl+Z to undo`);
       }
     } catch (error) {
@@ -700,7 +730,7 @@ export default function App() {
     } finally {
       endTask(task);
     }
-  }, [beginTask, endTask, files, items, plan.prunable, pushLog, pushUndo, root, rule.action, rule.dryRun, rule.mode, scanInto, showToast, summary.length]);
+  }, [beginTask, endTask, files, items, plan, plan.prunable, pushLog, pushUndo, root, rule.action, rule.cleanupEmptied, rule.dryRun, rule.mode, scanInto, showToast, summary.length]);
 
   const togglePending = useCallback((fileId: string) => {
     setPending((prev) => {
@@ -1040,14 +1070,23 @@ export default function App() {
       try {
         const ops = target.ops ?? [];
         const outcome = ops.length > 0 ? await revertFiles(ops) : { reverted: 0, failures: 0 };
-        rollbacks.current.get(target.id)?.();
+        const created = undoCreated.current.get(target.id) ?? [];
+        if (outcome.reverted > 0) {
+          // The files are back where they were; the buckets the run made are not.
+          if (created.length > 0) await pruneEmptyFolders(root, created);
+          await scanInto(root, true);
+        } else {
+          rollbacks.current.get(target.id)?.();
+        }
         rollbacks.current.delete(target.id);
+        undoCreated.current.delete(target.id);
         setUndoStack((prev) => prev.filter((r) => r.id !== target.id));
         pushLog(
           "undo",
           `Undid: ${target.label}`,
           outcome.reverted > 0 ? `${outcome.reverted} path(s) restored` : "UI state restored — recycled files sit in the Recycle Bin",
         );
+        setLastRun(null);
         showToast(outcome.reverted > 0 ? `Undone — ${target.label}` : `Restored — ${target.label}`);
       } catch (error) {
         pushLog("error", "Undo failed", String(error));
@@ -1056,7 +1095,7 @@ export default function App() {
         endTask(task);
       }
     },
-    [beginTask, endTask, pushLog, showToast, undoStack],
+    [beginTask, endTask, pushLog, root, scanInto, showToast, undoStack],
   );
 
   const exportPlan = useCallback(async () => {
@@ -1460,7 +1499,7 @@ export default function App() {
             onUp={() => void openFolder(parentPath)}
             onRecursiveChange={(value) => {
               setRecursive(value);
-              if (root) void scanInto(root);
+              if (root) void scanInto(root, false, value);
             }}
           />
         </section>
@@ -1486,6 +1525,8 @@ export default function App() {
             folderStrategy={folderStrategy}
             onFolderStrategy={setFolderStrategy}
             onOrganiseFolders={() => void handleOrganiseFolders()}
+            lastRun={lastRun}
+            onUndo={() => void handleUndo()}
           />
         ) : null}
 
@@ -1616,7 +1657,7 @@ export default function App() {
       </div>
 
       <footer className="statusbar">
-        <span className="mode" data-live={tauri && Boolean(root)}>
+        <span className="status-mode" data-live={tauri && Boolean(root)}>
           {!tauri ? "Browser demo" : root ? "Live folder" : "No folder"}
         </span>
         <span>

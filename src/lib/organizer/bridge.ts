@@ -82,7 +82,29 @@ export async function pruneEmptyFolders(
   dryRun = false,
 ): Promise<{ removed: string[]; kept: string[] }> {
   if (dryRun || candidates.length === 0) return { removed: dryRun ? candidates : [], kept: [] };
-  if (!isTauri()) return { removed: candidates, kept: [] };
+  if (!isTauri()) {
+    const state = disk();
+    const removed: string[] = [];
+    const kept: string[] = [];
+    for (const candidate of candidates) {
+      const rel = candidate.replace(/\\/g, "/").replace(/^\/+|\/+$/g, "");
+      if (!rel) continue;
+      const absolute = toAbs(rel);
+      const holdsFiles = state.files.some((file) => isUnder(file.path, absolute));
+      const holdsDirs = state.dirs.some(
+        (dir) => dir.toLowerCase() !== rel.toLowerCase() && dir.toLowerCase().startsWith(`${rel.toLowerCase()}/`),
+      );
+      if (holdsFiles || holdsDirs) {
+        kept.push(candidate);
+        continue;
+      }
+      state.dirs = state.dirs.filter(
+        (dir) => dir.toLowerCase() !== rel.toLowerCase() && !dir.toLowerCase().startsWith(`${rel.toLowerCase()}/`),
+      );
+      removed.push(candidate);
+    }
+    return { removed, kept };
+  }
   return invokeTauri<{ removed: string[]; kept: string[] }>("prune_empty_folders", { root, candidates, dryRun });
 }
 
@@ -105,6 +127,63 @@ export async function startupFolder(): Promise<string | null> {
  * breadcrumbs and the Up button behave the same as they do on Windows.
  */
 const DEMO_DIRS = MOCK_FOLDERS.map((folder) => folder.name);
+
+/**
+ * The demo's files and folders are mutable, so pressing Move in the browser demo
+ * actually re-files the list instead of snapping back to the seeds. Nothing
+ * leaves the tab; it is a sandbox that shows exactly what the desktop app would
+ * do, including the aftermath.
+ */
+interface DemoDisk {
+  files: AppFile[];
+  /** Relative directories, forward-slashed. */
+  dirs: string[];
+}
+
+let demoDisk: DemoDisk | null = null;
+
+function disk(): DemoDisk {
+  if (!demoDisk) {
+    demoDisk = { files: MOCK_FILES.map((file) => ({ ...file })), dirs: [...DEMO_DIRS] };
+  }
+  return demoDisk;
+}
+
+/** Back to the seeded state — used by the demo's reset and by tests. */
+export function resetDemoDisk(): void {
+  demoDisk = null;
+}
+
+/** Everything on the demo "disk" speaks one dialect: backslashes, no trailing slash. */
+const win = (path: string) => (path || "").replace(/\//g, "\\");
+const toAbs = (rel: string) => `${DEMO_ROOT}\\${rel.replace(/\//g, "\\")}`;
+const trimEnd = (path: string) => win(path).replace(/\\+$/, "");
+const parentOfPath = (path: string) => {
+  const parts = trimEnd(path).split("\\");
+  parts.pop();
+  return parts.join("\\");
+};
+const isUnder = (path: string, root: string) => {
+  const base = trimEnd(root).toLowerCase();
+  const target = trimEnd(path).toLowerCase();
+  return target === base || target.startsWith(`${base}\\`);
+};
+const relPath = (path: string, root: string) => {
+  const base = trimEnd(root).toLowerCase();
+  const trimmed = trimEnd(path);
+  if (trimmed.toLowerCase() === base) return "";
+  return trimmed.slice(trimEnd(root).length + 1).replace(/\\/g, "/");
+};
+const dirExists = (rel: string) =>
+  disk().dirs.some((dir) => dir.toLowerCase() === rel.toLowerCase());
+const ensureDir = (rel: string) => {
+  if (!rel || dirExists(rel)) return;
+  const parts = rel.split("/");
+  for (let index = 1; index <= parts.length; index += 1) {
+    const partial = parts.slice(0, index).join("/");
+    if (!dirExists(partial)) disk().dirs.push(partial);
+  }
+};
 
 function demoRelative(path: string): string {
   const base = DEMO_ROOT.toLowerCase();
@@ -141,20 +220,24 @@ export async function scanFolder(path: string, recursive = true, hash = false): 
   for (const listener of demoProgress) listener({ stage: "done", done: total, total, current: "" });
   const rel = demoRelative(path);
   const scopeRoot = rel ? `${DEMO_ROOT}\\${rel.replace(/\//g, "\\")}` : DEMO_ROOT;
-  const scoped = rel
-    ? MOCK_FILES.filter((file) => file.folder.toLowerCase() === rel.toLowerCase()).map((file) => ({
-        ...file,
-        path: `${scopeRoot}\\${file.name}`,
-        folder: rel,
-      }))
-    : MOCK_FILES.map((file) => ({ ...file }));
+  const state = disk();
+  const inside = state.files.filter((file) => isUnder(file.path, scopeRoot));
+  const files = (recursive
+    ? inside
+    : inside.filter((file) => parentOfPath(file.path).toLowerCase() === trimEnd(scopeRoot).toLowerCase())
+  ).map((file) => ({ ...file, folder: baseNameOf(parentOfPath(file.path)) }));
+
+  const dirs = state.dirs
+    .filter((dir) => !rel || dir.toLowerCase() === rel.toLowerCase() || dir.toLowerCase().startsWith(`${rel.toLowerCase()}/`))
+    .map((dir) => (rel ? dir.slice(rel.length + 1) : dir))
+    .filter(Boolean);
 
   return {
-    files: rel || recursive ? scoped : scoped.filter((file) => file.folder === baseNameOf(DEMO_ROOT)),
+    files,
     root: scopeRoot,
     elapsedMs: Math.round(performance.now() - started),
     truncated: false,
-    dirs: rel ? [] : DEMO_DIRS,
+    dirs,
   };
 }
 
@@ -172,13 +255,22 @@ export async function listFolders(path: string): Promise<FolderEntry[]> {
   }
   await wait(120);
   const rel = demoRelative(path);
-  if (rel) return [];
-  return MOCK_FOLDERS.map((folder) => ({
-    name: folder.name,
-    path: `${DEMO_ROOT}\\${folder.name}`,
-    files: folder.count,
-    bytes: folder.bytes,
-  }));
+  const state = disk();
+  const out: FolderEntry[] = [];
+  for (const dir of state.dirs) {
+    const parent = dir.includes("/") ? dir.slice(0, dir.lastIndexOf("/")) : "";
+    if (parent.toLowerCase() !== rel.toLowerCase()) continue;
+    const absolute = toAbs(dir);
+    const inside = state.files.filter((file) => isUnder(file.path, absolute) && file.path.toLowerCase() !== trimEnd(absolute).toLowerCase());
+    const direct = inside.filter((file) => parentOfPath(file.path).toLowerCase() === trimEnd(absolute).toLowerCase());
+    out.push({
+      name: dir.split("/").pop() ?? dir,
+      path: absolute,
+      files: direct.length,
+      bytes: direct.reduce((sum, file) => sum + file.size, 0),
+    });
+  }
+  return out.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
 }
 
 function baseNameOf(path: string): string {
@@ -198,7 +290,7 @@ export async function inspectFile(path: string): Promise<FileInfo> {
   if (isTauri()) {
     return invokeTauri<FileInfo>("inspect_file", { path });
   }
-  const mock = MOCK_FILES.find((file) => file.path === path);
+  const mock = disk().files.find((file) => file.path === path);
   return {
     width: mock?.width,
     height: mock?.height,
@@ -243,7 +335,7 @@ export async function computeHashes(paths: string[]): Promise<HashEntry[]> {
   await wait(160);
   return paths
     .map((path) => {
-      const mock = MOCK_FILES.find((file) => file.path === path);
+      const mock = disk().files.find((file) => file.path === path);
       return mock?.hash ? { path, hash: mock.hash } : null;
     })
     .filter((entry): entry is HashEntry => entry !== null);
@@ -309,6 +401,31 @@ export async function executeFolderMoves(
   }
   await wait(dryRun ? 100 : 360);
   const usable = moves.filter((move) => move.from && move.from !== move.to);
+  if (!dryRun && usable.length > 0) {
+    const state = disk();
+    for (const move of usable) {
+      const fromRel = move.from.replace(/\\/g, "/").replace(/^\/+|\/+$/g, "");
+      const toRel = move.to
+        ? `${move.to.replace(/\\/g, "/").replace(/^\/+|\/+$/g, "")}/${fromRel.split("/").pop()}`
+        : (fromRel.split("/").pop() ?? fromRel);
+      if (!fromRel) continue;
+      ensureDir(toRel.includes("/") ? toRel.slice(0, toRel.lastIndexOf("/")) : "");
+      const fromAbs = toAbs(fromRel);
+      const toAbsPath = toAbs(toRel);
+      state.dirs = state.dirs.map((dir) => {
+        const lower = dir.toLowerCase();
+        if (lower === fromRel.toLowerCase()) return toRel;
+        if (lower.startsWith(`${fromRel.toLowerCase()}/`)) return `${toRel}${dir.slice(fromRel.length)}`;
+        return dir;
+      });
+      if (!dirExists(toRel)) state.dirs.push(toRel);
+      state.files = state.files.map((file) =>
+        isUnder(file.path, fromAbs)
+          ? { ...file, path: `${toAbsPath}${file.path.slice(trimEnd(fromAbs).length)}`, folder: baseNameOf(toAbsPath) }
+          : file,
+      );
+    }
+  }
   return {
     performed: dryRun ? 0 : usable.length,
     failures: 0,
@@ -340,6 +457,26 @@ export async function executeArrange(
   }
   await wait(dryRun ? 120 : 480);
   const usable = items.filter((i) => i.status === "ok");
+  if (!dryRun && usable.length > 0) {
+    const state = disk();
+    for (const item of usable) {
+      const to = trimEnd(item.targetPath || `${root}\\${item.targetFolder}\\${item.file.name}`);
+      ensureDir(relPath(parentOfPath(to), DEMO_ROOT));
+      const source = state.files.find((file) => file.path.toLowerCase() === trimEnd(item.file.path).toLowerCase());
+      if (!source) continue;
+      if (action === "move") {
+        source.path = to;
+        source.folder = baseNameOf(parentOfPath(to));
+      } else {
+        state.files.push({
+          ...source,
+          id: uid("file"),
+          path: to,
+          folder: baseNameOf(parentOfPath(to)),
+        });
+      }
+    }
+  }
   return {
     action,
     performed: dryRun ? 0 : usable.length,
@@ -516,7 +653,21 @@ export async function revertFiles(ops: UndoOp[]): Promise<RevertOutcome> {
     return invokeTauri<RevertOutcome>("revert_files", { ops });
   }
   await wait(240);
-  return { reverted: ops.length, failures: 0 };
+  const state = disk();
+  let reverted = 0;
+  for (const op of ops) {
+    const at = trimEnd(op.to).toLowerCase();
+    const index = state.files.findIndex((file) => trimEnd(file.path).toLowerCase() === at);
+    if (index < 0) continue;
+    ensureDir(relPath(parentOfPath(op.from), DEMO_ROOT));
+    state.files[index] = {
+      ...state.files[index],
+      path: trimEnd(op.from),
+      folder: baseNameOf(parentOfPath(op.from)),
+    };
+    reverted += 1;
+  }
+  return { reverted, failures: ops.length - reverted };
 }
 
 /* ------------------------------------------------------------------ */
