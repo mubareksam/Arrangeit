@@ -386,6 +386,8 @@ export interface LogEntry {
   kind: LogKind;
   message: string;
   detail?: string;
+  /** Set when this line is the explanation of an undoable action. */
+  actionId?: string;
 }
 
 export interface UndoOp {
@@ -403,6 +405,14 @@ export interface UndoRecord {
   entries: string[];
   /** Machine-readable moves, used by the `revert_files` command. */
   ops?: UndoOp[];
+  /** When it happened. Stamped by the app if a bridge left it out. */
+  at?: string;
+  /** False when the action cannot be undone automatically (e.g. Recycle Bin). */
+  reversible?: boolean;
+  /** Why it cannot be undone — shown in History instead of a dead button. */
+  note?: string;
+  /** Set once History has reverted it. The action stays in the list, struck out. */
+  undone?: boolean;
 }
 
 /* ------------------------------------------------------------------ */

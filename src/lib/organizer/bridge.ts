@@ -138,13 +138,15 @@ interface DemoDisk {
   files: AppFile[];
   /** Relative directories, forward-slashed. */
   dirs: string[];
+  /** What "the Recycle Bin" holds — the demo can put files back from it. */
+  trash: AppFile[];
 }
 
 let demoDisk: DemoDisk | null = null;
 
 function disk(): DemoDisk {
   if (!demoDisk) {
-    demoDisk = { files: MOCK_FILES.map((file) => ({ ...file })), dirs: [...DEMO_DIRS] };
+    demoDisk = { files: MOCK_FILES.map((file) => ({ ...file })), dirs: [...DEMO_DIRS], trash: [] };
   }
   return demoDisk;
 }
@@ -313,6 +315,7 @@ export async function renameFolders(pairs: { from: string; to: string }[], dryRu
       ? null
       : {
           id: `undo-${Date.now()}`,
+          at: new Date().toISOString(),
           kind: "rename",
           label: `Renamed ${pairs.length} folder${pairs.length === 1 ? "" : "s"}`,
           entries: pairs.map((pair) => `${pair.from} → ${pair.to}`),
@@ -435,6 +438,7 @@ export async function executeFolderMoves(
         ? null
         : {
             id: uid("undo"),
+            at: new Date().toISOString(),
             kind: "arrange",
             label: `Moved ${usable.length} folder${usable.length === 1 ? "" : "s"}`,
             entries: usable.map((move) => `${move.to}\\${move.from.split("/").pop()}  ⟵  ${move.from}`),
@@ -487,6 +491,7 @@ export async function executeArrange(
         ? null
         : {
             id: uid("undo"),
+            at: new Date().toISOString(),
             kind: "arrange",
             label: `${action === "move" ? "Moved" : "Copied"} ${usable.length} file${usable.length === 1 ? "" : "s"}`,
             entries: usable.map((i) => `${i.targetFolder}\\${i.file.name}  ⟵  ${i.file.name}`),
@@ -514,6 +519,11 @@ export async function deleteDuplicates(paths: string[], totalBytes: number, toRe
     return invokeTauri<DeleteOutcome>("delete_duplicates", { paths, toRecycleBin });
   }
   await wait(340);
+  const state = disk();
+  for (const path of paths) {
+    const index = state.files.findIndex((file) => file.path.toLowerCase() === path.toLowerCase());
+    if (index >= 0) state.trash.push(...state.files.splice(index, 1));
+  }
   const names = paths.map((p) => p.split("\\").pop() ?? p);
   return {
     deleted: paths.length,
@@ -524,7 +534,10 @@ export async function deleteDuplicates(paths: string[], totalBytes: number, toRe
         ? null
         : {
             id: uid("undo"),
+            at: new Date().toISOString(),
             kind: "duplicate",
+            reversible: false,
+            note: "Those files are in the Recycle Bin — Windows restores them from there.",
             label: `Recycled ${paths.length} duplicate${paths.length === 1 ? "" : "s"} (${humanBytes(totalBytes)})`,
             entries: names,
             ops: [],
@@ -561,6 +574,7 @@ export async function commitRename(rows: RenameRow[], dryRun: boolean): Promise<
         ? null
         : {
             id: uid("undo"),
+            at: new Date().toISOString(),
             kind: "rename",
             label: `Renamed ${ready.length} file${ready.length === 1 ? "" : "s"}`,
             entries: ready.map((r) => `${r.file.name}  →  ${r.nextName}`),
@@ -594,6 +608,7 @@ export async function applyFolderStyle(style: FolderStyle, root: string, dryRun:
       ? null
       : {
           id: uid("undo"),
+          at: new Date().toISOString(),
           kind: "style",
           label: `Styled ${style.folder}`,
           entries: [`remove ${root}${style.folder}\\desktop.ini`, `attrib -r "${root}${style.folder}"`],
@@ -641,6 +656,26 @@ export async function refreshShell(): Promise<StyleStep> {
 /* ------------------------------------------------------------------ */
 /* Undo                                                                */
 /* ------------------------------------------------------------------ */
+
+/**
+ * Puts recycled files back. The desktop app hands this to Windows (the Recycle
+ * Bin owns them there); the demo restores from its own bin, so Undo works in the
+ * browser build too.
+ */
+export async function restoreDeleted(paths: string[]): Promise<{ restored: number; failures: number }> {
+  if (paths.length === 0) return { restored: 0, failures: 0 };
+  if (isTauri()) return { restored: 0, failures: paths.length };
+  await wait(200);
+  const state = disk();
+  let restored = 0;
+  for (const path of paths) {
+    const index = state.trash.findIndex((file) => file.path.toLowerCase() === path.toLowerCase());
+    if (index < 0) continue;
+    state.files.push(state.trash.splice(index, 1)[0]);
+    restored += 1;
+  }
+  return { restored, failures: paths.length - restored };
+}
 
 export interface RevertOutcome {
   reverted: number;
