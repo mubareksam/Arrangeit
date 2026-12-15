@@ -308,15 +308,45 @@ Then the 12-column workspace:
 ```
 theme, tab, files, root, selection:Set, activeId,
 rule, scope, dupOptions, scanned, keepers, pending,
-renameOptions, styles, activeFolder, steps, log, undoStack, busy, toast
+renameOptions, styles, activeFolder, steps, log, actions, busy, toast
 ```
 
 Derived with `useMemo` (never stored): `selectedFiles`, `scopedFiles`, `items`,
-`summary`, `duplicateGroups`, `renameRows`, `activeFile`, `activeTarget`, `folders`.
+`summary`, `duplicateGroups`, `renameRows`, `activeFile`, `activeTarget`, `folders`,
+`undoStack`.
+
+### The undo model
+
+One list is the source of truth: `actions: UndoRecord[]` (newest first, capped at
+100). Each record is one *user-visible* action — a move run, a folder grouping, a
+rename sweep, a duplicate sweep, a style or an auto-style sweep — not one file.
+It carries `at` (timestamp), optional `note`, `reversible` (default `true`) and
+`undone`. `undoStack` is only a derived filter over `!undone`, so an undone action
+stays in the list to be struck through instead of vanishing.
+
+`pushUndo(record, extra)` appends the record, stores its file ops in
+`undoCreated` (the folders the action created), and returns its id, which is
+threaded into `pushLog(kind, msg, detail, actionId)` so the matching log line is
+bound to the same row. `reverters: Map<id, () => Promise<{ok, detail}>>` covers
+actions that are not plain file moves (styles, the Recycle-Bin toggle);
+everything else falls back to `revertFiles(ops)` from the bridge.
+
+`handleUndo(record?)` is the only way back: it picks the given record or the
+newest in `undoStack`, refuses when the record is `undone` or `reversible:false`
+(toast + log instead), runs the reverter or `revertFiles`, cleans up the folders
+the action created, marks the record `undone`, clears `lastRun`, prunes the
+buckets, rescans the root and logs an `undo` event. `Ctrl+Z` and **Undo last**
+call it with no argument.
+
+`revertFiles` returns `{restored, failures}`. On Windows a delete cannot be
+undone — `restoreDeleted` returns failures there, which is why duplicate sweeps
+are recorded with `reversible: false` and the reason in `note`; the browser demo
+keeps a `trash` array and restores from it.
 
 Handlers: `runScan`, `chooseFolder`, `handleArrange` (updates file folders/paths after a real
 move so later plans are correct), `selectAllExtras`, `handleDeleteDuplicates`,
-`handleRename`, `updateStyle`, `handleApplyStyle`, `handleUndo`, `toggle`, `toggleAll`.
+`handleRename`, `updateStyle`, `handleApplyStyle`, `applyStyleTo`, `handleUndo` (any
+action, by record), `toggle`, `toggleAll`.
 
 Components:
 
@@ -334,10 +364,13 @@ Components:
   before → after list with conflict rows.
 - `tabs/FoldersTab` — folder tiles with live icons, glyph grid, swatches, tooltip,
   `.ini` preview, applied shell steps.
-- `tabs/LogTab` — activity feed, undo stack, theme grid.
+- `tabs/LogTab` — one newest-first timeline of actions and events; each action row has
+  its own Undo (disabled with a reason when not reversible), plus **Undo last** and
+  **Clear** in the head, and the theme grid.
 - `ui.tsx` — `Badge`, `Toggle`, `Segmented`, `Stat`, `Empty`, `Spinner`, `KindDot`, `FileGlyph`.
 
-Keyboard: `1`–`5` tabs, `Ctrl/⌘+Z` undo, `Enter` run plan; ignored while typing in inputs.
+Keyboard: `1`–`6` tabs, `Ctrl/⌘+Z` undoes the newest action, `Ctrl+K` palette,
+`Enter` run plan; ignored while typing in inputs.
 
 ---
 

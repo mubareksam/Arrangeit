@@ -11,8 +11,8 @@ Built with **Rust + Tauri 2** for the filesystem work and **React + TypeScript**
   <img src="./docs/brand/lockup-light.png" width="158" align="right" alt="ArrangeIt" />
 </picture>
 
-> ### ⬇ [Download ArrangeIt 2.2.2 for Windows (x64)](https://github.com/mubareksam/Arrangeit/releases/download/v2.2.2/ArrangeIt_2.2.2_x64-setup.exe)
-> Run `ArrangeIt_2.2.2_x64-setup.exe` — no Rust, Node or other tooling required.
+> ### ⬇ [Download ArrangeIt 2.3.0 for Windows (x64)](https://github.com/mubareksam/Arrangeit/releases/download/v2.3.0/ArrangeIt_2.3.0_x64-setup.exe)
+> Run `ArrangeIt_2.3.0_x64-setup.exe` — no Rust, Node or other tooling required.
 > Already on an older version? Just run it: the installer upgrades in place (same app id +
 > install folder), so you never end up with two copies.
 > The build is unsigned, so SmartScreen may ask for **More info → Run anyway**.
@@ -24,6 +24,31 @@ Built with **Rust + Tauri 2** for the filesystem work and **React + TypeScript**
  └───────────────┴────────────────────────────────────────────┴────────────────┘
     Ctrl+K opens the command palette from anywhere.
 ```
+
+## What's new in 2.3.0 — every action is on the record, and every step can be taken back
+
+Undo used to mean "the last run". A rename sweep, a style, a folder grouping, a
+duplicate sweep — each one happened, wrote a line to the log, and left you with
+nothing to grab. Now there is **one history**, and every line in it has its own
+way back.
+
+- **One timeline.** History lists what *happened* and what *was done* together,
+  newest first: *Moved 40 files*, *Renamed 52 files*, *Recycled 14 duplicates*,
+  *Grouped 9 folders*, *Styled 2023 Photos* — with the scans, dry runs and
+  suggestions between them, so the list reads as a diary of the folder.
+- **Undo on the row.** Every action carries its own **Undo**, not just the newest
+  one. You can take back the third thing you did this morning and leave the rest.
+- **Nothing disappears.** An undone action stays in the list, struck through and
+  tagged *undone*. You can see what you did and what you took back, in order.
+- **Some things can't be undone, and the row says why.** A delete on the real disk
+  goes to the Recycle Bin; Windows restores it from there, and ArrangeIt does not
+  pretend otherwise — that row is disabled with the reason written under it.
+- **Styles step back too.** Undoing a style restores the look the folder had
+  before, and an auto-style sweep is **one** action, not eighteen.
+- **Ctrl+Z** still undoes the newest action; **Undo last** in the History header
+  does the same without the keyboard. Both respect what was already undone.
+- **Clear only forgets, never breaks.** Clearing the list drops the diary and the
+  actions you already took back; steps you can still undo stay available.
 
 ## What's new in 2.2.2 — the panel explains itself, and nothing is deleted behind you
 
@@ -413,7 +438,7 @@ Desktop app (needs Rust 1.77+ and `cargo install tauri-cli@^2`):
 ```bash
 cargo tauri dev
 npm run icons        # regenerate every icon from the vector master
-cargo tauri build    # → src-tauri/target/release/bundle/nsis/ArrangeIt_2.2.2_x64-setup.exe
+cargo tauri build    # → src-tauri/target/release/bundle/nsis/ArrangeIt_2.3.0_x64-setup.exe
 ```
 
 ## How it works

@@ -58,6 +58,7 @@ import {
   revealInExplorer,
   revertFiles,
   saveTextFile,
+  restoreDeleted,
   scanFolder,
   type FolderEntry,
   type ScanProgress,
@@ -243,7 +244,11 @@ export default function App() {
   const [planBusy, setPlanBusy] = useState<string | null>(null);
 
   const [log, setLog] = useState<LogEntry[]>(() => (tauri ? [] : DEMO_LOG));
-  const [undoStack, setUndoStack] = useState<UndoRecord[]>([]);
+  // Every reversible action lives here for the life of the session. `undoStack`
+  // is the same list with the undone ones filtered out, so History can show the
+  // whole story — including what has already been put back.
+  const [actions, setActions] = useState<UndoRecord[]>([]);
+  const undoStack = useMemo(() => actions.filter((action) => !action.undone), [actions]);
   const [toast, setToast] = useState<Toast | null>(null);
   // The plan empties the moment a real run files everything away — this keeps the
   // panel explaining what just happened instead of going blank.
@@ -313,13 +318,72 @@ export default function App() {
     toastTimer.current = window.setTimeout(() => setToast(null), 4600);
   }, []);
 
-  const pushLog = useCallback((kind: LogKind, message: string, detail?: string) => {
-    setLog((prev) => [{ id: uid("log"), at: new Date().toISOString(), kind, message, detail }, ...prev].slice(0, 250));
+  const pushLog = useCallback((kind: LogKind, message: string, detail?: string, actionId?: string) => {
+    setLog((prev) =>
+      [{ id: uid("log"), at: new Date().toISOString(), kind, message, detail, actionId }, ...prev].slice(0, 250),
+    );
   }, []);
 
-  const pushUndo = useCallback((record: UndoRecord | null) => {
-    if (record) setUndoStack((prev) => [...prev, record].slice(-20));
+  /** Records an action in History. Returns its id so the log line can point at it. */
+  const pushUndo = useCallback((record: UndoRecord | null, extra?: Partial<UndoRecord>) => {
+    if (!record) return undefined;
+    const stamped: UndoRecord = { ...record, ...extra, at: record.at ?? new Date().toISOString() };
+    setActions((prev) => [...prev, stamped].slice(-100));
+    return stamped.id;
   }, []);
+
+  /** Anything a plain file revert cannot express (styles, the Recycle Bin). */
+  const reverters = useRef(new Map<string, () => Promise<{ ok: boolean; detail: string }>>());
+
+  // Copies of state the undo callbacks read without re-creating themselves.
+  const stylesRef = useRef(styles);
+  const appliedStylesRef = useRef(appliedStyles);
+  const rootRef = useRef(root);
+  useEffect(() => {
+    stylesRef.current = styles;
+  }, [styles]);
+  useEffect(() => {
+    appliedStylesRef.current = appliedStyles;
+  }, [appliedStyles]);
+  useEffect(() => {
+    rootRef.current = root;
+  }, [root]);
+
+  /** A folder's look before a style action, so Undo can put it back. */
+  const registerStyleRevert = useCallback(
+    (undoId: string, entries: { folderPath: string; previous?: FolderStyle; wasApplied: boolean }[]) => {
+      reverters.current.set(undoId, async () => {
+        const base = rootRef.current.replace(/\\+$/, "");
+        let restored = 0;
+        for (const entry of entries) {
+          if (entry.previous && entry.wasApplied) {
+            await applyFolderStyle(entry.previous, base, false);
+            const previous = entry.previous;
+            setStyles((prev) => ({ ...prev, [entry.folderPath]: previous }));
+            setAppliedStyles((prev) => new Set(prev).add(entry.folderPath));
+          } else {
+            await resetFolderStyle(base, baseName(entry.folderPath), entry.folderPath);
+            setStyles((prev) => {
+              const next = { ...prev };
+              delete next[entry.folderPath];
+              return next;
+            });
+            setAppliedStyles((prev) => {
+              const next = new Set(prev);
+              next.delete(entry.folderPath);
+              return next;
+            });
+          }
+          restored += 1;
+        }
+        return {
+          ok: restored > 0,
+          detail: `${restored} folder look${restored === 1 ? "" : "s"} put back`,
+        };
+      });
+    },
+    [],
+  );
 
   /* ---------------- scanning ---------------- */
 
@@ -531,11 +595,13 @@ export default function App() {
         runnableFolders.map((move) => ({ from: move.from, to: move.to })),
         rule.dryRun,
       );
-      if (outcome.undo) pushUndo(outcome.undo);
+      const undoId = pushUndo(outcome.undo);
+      if (undoId) undoCreated.current.set(undoId, runnableFolders.map((move) => move.target));
       pushLog(
         "arrange",
         `${rule.dryRun ? "Dry run: " : ""}${outcome.performed} folder${outcome.performed === 1 ? "" : "s"} → ${new Set(runnableFolders.map((move) => move.to || "root")).size} container${new Set(runnableFolders.map((move) => move.to || "root")).size === 1 ? "" : "s"}`,
         runnableFolders.map((move) => `${move.from} → ${move.target}`).join(", "),
+        undoId,
       );
       if (!rule.dryRun) {
         await scanInto(root, true);
@@ -654,7 +720,10 @@ export default function App() {
     try {
       const snapshot = files;
       const outcome = await executeArrange(items, rule.action, rule.dryRun, root);
-      pushUndo(outcome.undo);
+      const mergedSources = plan.prunable.length;
+      const undoId = pushUndo(outcome.undo, {
+        note: mergedSources > 0 ? `${mergedSources} duplicate folder${mergedSources === 1 ? "" : "s"} went to the Recycle Bin and stay there.` : undefined,
+      });
       if (outcome.undo) {
         rollbacks.current.set(outcome.undo.id, () => setFiles(snapshot));
         undoCreated.current.set(outcome.undo.id, [...plan.created]);
@@ -669,6 +738,7 @@ export default function App() {
           "arrange",
           `${outcome.action === "move" ? "Moved" : "Copied"} ${outcome.performed} files into ${summary.length} folders`,
           outcome.failures ? `${outcome.failures} skipped (name clash or missing)` : undefined,
+          undoId,
         );
         const moves = new Map(items.filter((i) => i.status === "ok").map((i) => [i.file.id, i]));
         setFiles((prev) =>
@@ -830,8 +900,27 @@ export default function App() {
       const snapshot = files;
       const bytes = targets.reduce((sum, f) => sum + f.size, 0);
       const outcome = await deleteDuplicates(targets.map((f) => f.path), bytes);
-      pushUndo(outcome.undo);
-      if (outcome.undo) rollbacks.current.set(outcome.undo.id, () => setFiles(snapshot));
+      const paths = targets.map((f) => f.path);
+      const undoId = pushUndo(outcome.undo, {
+        // The desktop app hands the files to Windows; the demo keeps its own bin,
+        // so Undo can really put them back there.
+        reversible: !tauri,
+        note: tauri ? "Those files are in the Recycle Bin — Windows restores them from there." : undefined,
+      });
+      if (outcome.undo) {
+        rollbacks.current.set(outcome.undo.id, () => {
+          setFiles(snapshot);
+          setPending(new Set(targets.map((f) => f.id)));
+        });
+        reverters.current.set(outcome.undo.id, async () => {
+          const restored = await restoreDeleted(paths);
+          setFiles(snapshot);
+          return {
+            ok: restored.restored > 0,
+            detail: `${restored.restored} file${restored.restored === 1 ? "" : "s"} back from the Recycle Bin`,
+          };
+        });
+      }
       setFiles((prev) => prev.filter((f) => !pending.has(f.id)));
       setPending(new Set());
       setSelection((prev) => {
@@ -839,7 +928,7 @@ export default function App() {
         for (const file of targets) next.delete(file.id);
         return next;
       });
-      pushLog("duplicate", `Recycled ${outcome.deleted} duplicates`, `${humanBytes(outcome.freed)} reclaimed`);
+      pushLog("duplicate", `Recycled ${outcome.deleted} duplicates`, `${humanBytes(outcome.freed)} reclaimed`, undoId);
       showToast(`Recycled ${outcome.deleted} files · ${humanBytes(outcome.freed)} freed`);
     } catch (error) {
       pushLog("error", "Delete failed", String(error));
@@ -847,7 +936,7 @@ export default function App() {
     } finally {
       endTask(task);
     }
-  }, [beginTask, endTask, files, pending, pushLog, pushUndo, showToast]);
+  }, [beginTask, endTask, files, pending, pushLog, pushUndo, showToast, tauri]);
 
   const handleRename = useCallback(async () => {
     const ready = renameRows.filter((r) => r.changed && !r.conflict && !r.error);
@@ -866,7 +955,7 @@ export default function App() {
             : file,
         ),
       );
-      pushLog("rename", `Renamed ${outcome.renamed} files`, renameOptions.pattern);
+      pushLog("rename", `Renamed ${outcome.renamed} files`, renameOptions.pattern, outcome.undo?.id);
       showToast(`Renamed ${outcome.renamed} files — Ctrl+Z to undo`);
     } catch (error) {
       pushLog("error", "Rename failed", String(error));
@@ -910,7 +999,12 @@ export default function App() {
       setFiles((prev) => prev.map((file) => ({ ...file, path: remap(file.path) })));
       setActiveFolder((prev) => remap(prev));
 
-      pushLog("rename", `Renamed ${outcome.renamed} folder${outcome.renamed === 1 ? "" : "s"}`, ready.map((r) => `${r.name} → ${r.nextName}`).join(" · "));
+      pushLog(
+        "rename",
+        `Renamed ${outcome.renamed} folder${outcome.renamed === 1 ? "" : "s"}`,
+        ready.map((r) => `${r.name} → ${r.nextName}`).join(" · "),
+        outcome.undo?.id,
+      );
       showToast(`Renamed ${outcome.renamed} folder${outcome.renamed === 1 ? "" : "s"} — Ctrl+Z to undo`);
       if (root) void scanInto(root, true);
     } catch (error) {
@@ -937,14 +1031,19 @@ export default function App() {
   }, []);
 
   const applyStyleTo = useCallback(
-    async (folderPath: string, style: FolderStyle) => {
+    async (folderPath: string, style: FolderStyle, record = true) => {
+      const previous = stylesRef.current[folderPath];
+      const wasApplied = appliedStylesRef.current.has(folderPath);
       const outcome = await applyFolderStyle({ ...style, folder: baseName(folderPath), path: folderPath }, root.replace(/\\+$/, ""), false);
       setAppliedStyles((prev) => new Set(prev).add(folderPath));
-      pushUndo(outcome.undo);
+      if (record) {
+        const undoId = pushUndo(outcome.undo);
+        if (undoId) registerStyleRevert(undoId, [{ folderPath, previous, wasApplied }]);
+      }
       if (outcome.undo) rollbacks.current.set(outcome.undo.id, () => setSteps(null));
       return outcome;
     },
-    [pushUndo, root],
+    [appliedStylesRef, pushUndo, registerStyleRevert, root, stylesRef],
   );
 
   const handleApplyStyle = useCallback(async () => {
@@ -958,7 +1057,12 @@ export default function App() {
     try {
       const outcome = await applyStyleTo(activeFolder, style);
       setSteps(outcome.steps);
-      pushLog("style", `Styled ${baseName(activeFolder)}`, outcome.steps.map((s) => s.command).join(" · "));
+      pushLog(
+        "style",
+        `Styled ${baseName(activeFolder)}`,
+        outcome.steps.map((s) => s.command).join(" · "),
+        outcome.undo?.id,
+      );
       const failed = outcome.steps.filter((s) => !s.ok);
       if (failed.length > 0) {
         showToast(`${failed.length} step${failed.length === 1 ? "" : "s"} failed — see the steps below`, "error");
@@ -1006,6 +1110,7 @@ export default function App() {
     setAutoBusy(true);
     let done = 0;
     let failed = 0;
+    const styled: { folderPath: string; previous?: FolderStyle; wasApplied: boolean }[] = [];
     try {
       for (const folder of targets.slice(0, 24)) {
         if (isCancelled(task)) break;
@@ -1020,7 +1125,10 @@ export default function App() {
           hideSystemFiles: true,
         };
         try {
-          await applyStyleTo(folder.path, style);
+          const previous = stylesRef.current[folder.path];
+          const wasApplied = appliedStylesRef.current.has(folder.path);
+          await applyStyleTo(folder.path, style, false);
+          styled.push({ folderPath: folder.path, previous, wasApplied });
           setStyles((prev) => ({ ...prev, [folder.path]: style }));
           setAppliedStyles((prev) => new Set(prev).add(folder.path));
           done += 1;
@@ -1028,26 +1136,57 @@ export default function App() {
           failed += 1;
         }
       }
-      pushLog("style", `Auto-styled ${done} folders`, failed ? `${failed} failed` : "by dominant file type");
+      const undoId =
+        styled.length > 0
+          ? pushUndo({
+              id: uid("undo"),
+              kind: "style",
+              label: `Auto-styled ${styled.length} folder${styled.length === 1 ? "" : "s"}`,
+              entries: styled.map((entry) => baseName(entry.folderPath)),
+            })
+          : undefined;
+      if (undoId) registerStyleRevert(undoId, styled);
+      pushLog("style", `Auto-styled ${done} folders`, failed ? `${failed} failed` : "by dominant file type", undoId);
       showToast(`Auto-styled ${done} folder${done === 1 ? "" : "s"}${failed ? ` · ${failed} failed` : ""}`);
     } finally {
       setAutoBusy(false);
       endTask(task);
     }
-  }, [allFolders, appliedStyles, applyStyleTo, beginTask, endTask, files, isCancelled, pushLog, showToast]);
+  }, [
+    allFolders,
+    appliedStyles,
+    applyStyleTo,
+    beginTask,
+    endTask,
+    files,
+    isCancelled,
+    pushLog,
+    pushUndo,
+    registerStyleRevert,
+    showToast,
+  ]);
 
   const handleResetStyle = useCallback(async () => {
     if (!activeFolder) return;
     const task = beginTask(`Restoring ${baseName(activeFolder)}`);
     try {
+      const previous = stylesRef.current[activeFolder];
+      const wasApplied = appliedStylesRef.current.has(activeFolder);
       const result = await resetFolderStyle(root.replace(/\\+$/, ""), baseName(activeFolder), activeFolder);
+      const undoId = pushUndo({
+        id: uid("undo"),
+        kind: "style",
+        label: `Removed the style from ${baseName(activeFolder)}`,
+        entries: result.map((step) => step.command),
+      });
+      if (undoId) registerStyleRevert(undoId, [{ folderPath: activeFolder, previous, wasApplied }]);
       setSteps(result);
       setAppliedStyles((prev) => {
         const next = new Set(prev);
         next.delete(activeFolder);
         return next;
       });
-      pushLog("style", `Removed style from ${baseName(activeFolder)}`, result.map((s) => s.command).join(" · "));
+      pushLog("style", `Removed style from ${baseName(activeFolder)}`, result.map((s) => s.command).join(" · "), undoId);
       showToast(`${baseName(activeFolder)} restored to the default folder look`);
     } catch (error) {
       pushLog("error", "Reset failed", String(error));
@@ -1055,7 +1194,7 @@ export default function App() {
     } finally {
       endTask(task);
     }
-  }, [activeFolder, beginTask, endTask, pushLog, root, showToast]);
+  }, [activeFolder, beginTask, endTask, pushLog, pushUndo, registerStyleRevert, root, showToast]);
 
   const handleRefreshShell = useCallback(async () => {
     const step = await refreshShell();
@@ -1064,38 +1203,61 @@ export default function App() {
 
   const handleUndo = useCallback(
     async (record?: UndoRecord) => {
-      const target = record ?? undoStack[undoStack.length - 1];
-      if (!target) return;
+      const target = record ?? [...actions].reverse().find((action) => !action.undone);
+      if (!target) {
+        showToast("Nothing to undo yet");
+        return;
+      }
+      if (target.undone) {
+        showToast("That action has already been undone");
+        return;
+      }
+      if (target.reversible === false) {
+        showToast(target.note ?? "That one cannot be undone automatically", "error");
+        return;
+      }
       const task = beginTask(`Undoing: ${target.label}`);
       try {
         const ops = target.ops ?? [];
-        const outcome = ops.length > 0 ? await revertFiles(ops) : { reverted: 0, failures: 0 };
-        const created = undoCreated.current.get(target.id) ?? [];
-        if (outcome.reverted > 0) {
-          // The files are back where they were; the buckets the run made are not.
-          if (created.length > 0) await pruneEmptyFolders(root, created);
-          await scanInto(root, true);
+        const reverter = reverters.current.get(target.id);
+        let ok = false;
+        let detail = "";
+
+        if (reverter) {
+          const result = await reverter();
+          ok = result.ok;
+          detail = result.detail;
+        } else if (ops.length > 0) {
+          const outcome = await revertFiles(ops);
+          ok = outcome.reverted > 0;
+          detail = `${outcome.reverted} path${outcome.reverted === 1 ? "" : "s"} restored`;
         } else {
-          rollbacks.current.get(target.id)?.();
+          ok = true;
+          detail = "Nothing on disk to move";
         }
+
+        rollbacks.current.get(target.id)?.();
         rollbacks.current.delete(target.id);
-        undoCreated.current.delete(target.id);
-        setUndoStack((prev) => prev.filter((r) => r.id !== target.id));
-        pushLog(
-          "undo",
-          `Undid: ${target.label}`,
-          outcome.reverted > 0 ? `${outcome.reverted} path(s) restored` : "UI state restored — recycled files sit in the Recycle Bin",
-        );
+        reverters.current.delete(target.id);
+        setActions((prev) => prev.map((action) => (action.id === target.id ? { ...action, undone: true } : action)));
         setLastRun(null);
-        showToast(outcome.reverted > 0 ? `Undone — ${target.label}` : `Restored — ${target.label}`);
+
+        // Buckets this run created do not belong on disk once its files are back.
+        const created = undoCreated.current.get(target.id) ?? [];
+        if (ok && created.length > 0) await pruneEmptyFolders(root, created);
+        undoCreated.current.delete(target.id);
+        if (ok && (ops.length > 0 || reverter)) await scanInto(root, true);
+
+        pushLog("undo", `Undid: ${target.label}`, detail || undefined, target.id);
+        showToast(ok ? `Undone — ${target.label}` : `Could not undo — ${target.label}`, ok ? "ok" : "error");
       } catch (error) {
         pushLog("error", "Undo failed", String(error));
-        showToast("Undo failed", "error");
+        showToast("Undo failed — see History", "error");
       } finally {
         endTask(task);
       }
     },
-    [beginTask, endTask, pushLog, root, scanInto, showToast, undoStack],
+    [actions, beginTask, endTask, pushLog, root, scanInto, showToast],
   );
 
   const exportPlan = useCallback(async () => {
@@ -1615,7 +1777,19 @@ export default function App() {
               const task = beginTask(hide ? "Hiding desktop.ini" : "Showing desktop.ini");
               void toggleDesktopIni(activeFolder, hide)
                 .then((step) => {
-                  pushLog("style", step.command, step.detail);
+                  const undoId = pushUndo({
+                    id: uid("undo"),
+                    kind: "style",
+                    label: `${hide ? "Hid" : "Showed"} desktop.ini in ${baseName(activeFolder)}`,
+                    entries: [step.command],
+                  });
+                  if (undoId) {
+                    reverters.current.set(undoId, async () => {
+                      const back = await toggleDesktopIni(activeFolder, !hide);
+                      return { ok: back.ok, detail: back.detail ?? "Toggled back" };
+                    });
+                  }
+                  pushLog("style", step.command, step.detail, undoId);
                   showToast(step.detail, step.ok ? "ok" : "error");
                 })
                 .catch((error) => {
@@ -1644,7 +1818,16 @@ export default function App() {
         ) : null}
 
         {tab === "log" ? (
-          <LogTab entries={log} undoStack={undoStack} onUndo={(record) => void handleUndo(record)} onClear={() => setLog([])} />
+          <LogTab
+            entries={log}
+            actions={actions}
+            onUndo={(record) => void handleUndo(record)}
+            onClear={() => {
+              setLog([]);
+              setActions((prev) => prev.filter((action) => !action.undone));
+            }}
+            onUndoLast={() => void handleUndo()}
+          />
         ) : null}
 
         <PreviewPane

@@ -80,41 +80,44 @@ jobs:
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v2.2.2
-          name: ArrangeIt 2.2.2 (Windows x64)
+          tag_name: v2.3.0
+          name: ArrangeIt 2.3.0 (Windows x64)
           body: |
-            **ArrangeIt 2.2.2** — local-first file organizer for Windows x64.
+            **ArrangeIt 2.3.0** — local-first file organizer for Windows x64.
 
-            Run `ArrangeIt_2.2.2_x64-setup.exe`. It **upgrades 2.2.1 in place**
+            Run `ArrangeIt_2.3.0_x64-setup.exe`. It **upgrades 2.2.2 in place**
             (same app id and install folder — you never end up with two copies).
 
-            ### The panel explains itself, and nothing is deleted behind you
-            A run used to end in a void: the plan emptied, the panel went quiet,
-            and the button still said *Move 0 files*. Worse, 2.2 quietly sent
-            every folder the run had emptied to the Recycle Bin — the folder you
-            arranged *from* vanished, and Ctrl+Z cannot bring back a directory.
+            ### Every action is on the record, and every step can be taken back
+            Undo used to mean *the last run*. A rename sweep, a style, a folder
+            grouping, a duplicate sweep — each happened, wrote a line to the
+            log, and left you nothing to grab. Now there is one history, and
+            every line in it has its own way back.
 
-            - **The panel leads with what happened**: *"Moved 40 files into 6
-              folders"*, an **Undo** button, and a note naming the folders that
-              are now empty.
-            - **Source folders are kept.** Emptying a folder no longer deletes
-              it. *The house → Remove empties* sends them to the Recycle Bin if
-              you want that — shipped **off**.
-            - **The action bar tells the truth**: "Nothing to move" /
-              "everything is filed" instead of *Move 0 files*.
-            - **Undo is whole again**: files go back, their folders are
-              recreated, the new buckets are removed, and the list rescans.
-            - **Subfolders actually rescans** — it used to re-read with the
-              value from *before* the click, so the switch looked dead.
-            - **The status bar stopped overflowing** (a `mode` class clash blew
-              the 30px bar out to 49px and clipped the window).
-            - **Toasts stay clear of the action bar**.
-            - **The browser demo really moves files**, and Undo puts it back.
+            - **One timeline.** History lists what happened and what was done
+              together, newest first: *Moved 40 files*, *Renamed 52 files*,
+              *Recycled 14 duplicates*, *Grouped 9 folders*, *Styled 2023
+              Photos* — with scans, dry runs and suggestions in between.
+            - **Undo on the row.** Every action carries its own **Undo**, not
+              just the newest one. Take back the third thing you did today and
+              leave the rest.
+            - **Nothing disappears.** An undone action stays in the list,
+              struck through and tagged *undone*.
+            - **Some things can't be undone, and the row says why.** A delete on
+              the real disk goes to the Recycle Bin; Windows restores it from
+              there. That row is disabled with the reason written under it.
+            - **Styles step back too.** Undoing a style restores the previous
+              look; an auto-style sweep is **one** action, not eighteen.
+            - **Ctrl+Z** undoes the newest action, **Undo last** does the same
+              from the History header, and both skip what was already undone.
+            - **Clear only forgets** — it drops the diary and finished actions,
+              never a step you can still undo.
 
             ### Unchanged
             Everything from 2.0–2.2: folder grouping (similar / purpose / kind /
             year), respect for existing collections, reuse and duplicate merging,
-            system-file protection, Smart, habits, the Explorer context menu.
+            system-file protection, Smart, habits, the Explorer context menu,
+            and the panel that explains what a run did.
 
           files: src-tauri/target/release/bundle/nsis/*.exe
           fail_on_unmatched_files: true
