@@ -26,6 +26,7 @@
  */
 
 import { PROGRAM_EXTS, PROGRAM_LEAF, applyCompanions, findCompanions, isProgramArtifact } from "./companions";
+import { categoryFolder, classify } from "./taxonomy";
 import type { AppFile, FileKind } from "./types";
 
 export type ProfessionId =
@@ -536,10 +537,26 @@ export function matchRole(
 export function roleFor(profession: Profession, file: AppFile): RoleRule {
   const { folder } = matchRole(profession, file);
   // Compilers and installers leave .exe/.obj/.dll files in folders that have no
-  // idea what to do with them. They get a real home instead of "Other" — and
+  // idea what to do with them. They get a real home instead of "Other" - and
   // findCompanions() later keeps every part of the program in it.
   if (folder === profession.fallback && isProgramArtifact(file)) return { folder: PROGRAM_LEAF };
-  return profession.roles.find((role) => role.folder === folder) ?? { folder: profession.fallback };
+  const role = profession.roles.find((entry) => entry.folder === folder);
+  if (role) return role;
+  return { folder: fallbackFolder(profession, file) };
+}
+
+/**
+ * The folder a file gets when its own structure has no role for it.
+ *
+ * "Other" is a failure, not a category: a .mov in a photographer's folder is
+ * still a video, a .ttf is still a font, a .blend is still a 3D scene. The
+ * taxonomy names it - and only when it cannot, the structure's own fallback is
+ * used.
+ */
+export function fallbackFolder(profession: Profession, file: AppFile): string {
+  const { category } = classify(file);
+  if (category === "other") return profession.fallback;
+  return categoryFolder(category);
 }
 
 export function roleFolder(file: AppFile, structureId: string): string {

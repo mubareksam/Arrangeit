@@ -13,6 +13,7 @@ import {
   type TemplateStyle,
 } from "../../lib/organizer/structures";
 import { smartPlan } from "../../lib/organizer/smart";
+import type { ArrangePlan } from "../../lib/organizer/engine";
 import { forgetHabits } from "../../lib/organizer/memory";
 import {
   DEFAULT_SIZE_RANGES,
@@ -124,6 +125,8 @@ export function ArrangeTab({
   onPreset,
   compact,
   files,
+  plan,
+  recursive,
 }: {
   rule: ArrangeRule;
   setRule: (next: ArrangeRule) => void;
@@ -138,6 +141,9 @@ export function ArrangeTab({
   onPreset: (preset: ArrangePreset) => void;
   compact?: boolean;
   files: AppFile[];
+  /** The reconciled plan: what reuses an existing folder, what merges, what is new. */
+  plan: ArrangePlan;
+  recursive: boolean;
 }) {
   const patch = (next: Partial<ArrangeRule>) => setRule({ ...rule, ...next });
   const collisions = items.filter((i) => i.status === "collision").length;
@@ -184,10 +190,36 @@ export function ArrangeTab({
   );
   const smartOptions = rule.smart ?? DEFAULT_SMART_OPTIONS;
 
-  const planGroups: PlanGroup[] =
-    professionPlan?.groups.map((group) => ({ folder: group.folder, files: group.files, reason: group.reason })) ??
-    smart?.report.groups.map((group) => ({ folder: group.folder, files: group.files, reason: group.reason })) ??
-    [];
+  // The tree shows where files will *really* go: the reconciled plan, not the
+  // structure's wish list. Existing folders keep their names (`02_Docs`), so the
+  // preview cannot promise a folder that will not be created.
+  const planGroups: PlanGroup[] = useMemo(() => {
+    const wanted =
+      professionPlan?.groups.map((group) => ({ folder: group.folder, files: group.files, reason: group.reason })) ??
+      smart?.report.groups.map((group) => ({ folder: group.folder, files: group.files, reason: group.reason })) ??
+      [];
+    const reasonsByLeaf = new Map<string, string>();
+    for (const group of wanted) {
+      const leaf = group.folder.split("/").pop() ?? group.folder;
+      if (!reasonsByLeaf.has(leaf.replace(/^\d+_/, "").toLowerCase())) {
+        reasonsByLeaf.set(leaf.replace(/^\d+_/, "").toLowerCase(), group.reason);
+      }
+    }
+
+    const counts = new Map<string, number>();
+    for (const file of files) {
+      const folder = plan.folders.get(file.id);
+      if (!folder) continue;
+      counts.set(folder, (counts.get(folder) ?? 0) + 1);
+    }
+
+    return [...counts.entries()]
+      .map(([folder, count]) => {
+        const leaf = (folder.split("/").pop() ?? folder).replace(/^\d+_/, "").toLowerCase();
+        return { folder, files: count, reason: reasonsByLeaf.get(leaf) ?? (rule.mode === "type" ? "matched by type" : "filed here") };
+      })
+      .sort((a, b) => a.folder.localeCompare(b.folder, undefined, { numeric: true }));
+  }, [files, plan, professionPlan, rule.mode, smart]);
 
   return (
     <div className="panel">
@@ -446,6 +478,116 @@ export function ArrangeTab({
             })()}
           </div>
         ) : null}
+
+        <div className="house">
+          <div className="house-head">
+            <span className="label">
+              <Icon name="folder" size={11} /> The house
+            </span>
+            <span className="spacer" />
+            <button
+              className="chip"
+              data-active={rule.reuseExisting !== false}
+              aria-pressed={rule.reuseExisting !== false}
+              title="Write into folders that already exist instead of creating a second one with the same meaning"
+              onClick={() => patch({ reuseExisting: rule.reuseExisting === false })}
+            >
+              Reuse
+            </button>
+            <button
+              className="chip"
+              data-active={rule.mergeDuplicates !== false}
+              aria-pressed={rule.mergeDuplicates !== false}
+              title="Collapse folders that mean the same thing into one, and send the emptied ones to the Recycle Bin"
+              onClick={() => patch({ mergeDuplicates: rule.mergeDuplicates === false })}
+            >
+              Merge
+            </button>
+            <button
+              className="chip"
+              data-active={rule.protectSystem !== false}
+              aria-pressed={rule.protectSystem !== false}
+              title="Windows files, drivers, page files, .git and node_modules are never moved"
+              onClick={() => patch({ protectSystem: rule.protectSystem === false })}
+            >
+              Protect
+            </button>
+          </div>
+
+          <div className="house-body">
+            {plan.reuse.length === 0 && plan.merges.length === 0 && plan.created.length === 0 && plan.protectedFiles.length === 0 ? (
+              <span className="hint">Nothing on disk yet — this run lays the first folders out.</span>
+            ) : null}
+
+            {plan.reuse.length > 0 ? (
+              <div className="house-row">
+                <span className="house-tag reuse">Reuses</span>
+                {plan.reuse.slice(0, 4).map((note) => (
+                  <span key={`${note.from}→${note.to}`} className="house-chip" title={`“${note.from}” → “${note.to}” · ${note.reason}`}>
+                    <span className="ellipsis">{note.to}</span>
+                    {note.files > 0 ? <b>{note.files}</b> : null}
+                  </span>
+                ))}
+                {plan.reuse.length > 4 ? <span className="hint">+{plan.reuse.length - 4}</span> : null}
+              </div>
+            ) : null}
+
+            {plan.merges.length > 0 ? (
+              <div className="house-row">
+                <span className="house-tag merge">Merges</span>
+                {plan.merges.slice(0, 3).map((merge) => (
+                  <span
+                    key={merge.keeper}
+                    className="house-chip"
+                    title={`${merge.sources.map((source) => source.rel).join(", ")} → ${merge.keeper}`}
+                  >
+                    <span className="ellipsis">{merge.keeper}</span>
+                    <b>−{merge.sources.length}</b>
+                  </span>
+                ))}
+                <span className="hint">
+                  {plan.prunable.length} emptied folder{plan.prunable.length === 1 ? "" : "s"} → Recycle Bin
+                </span>
+              </div>
+            ) : null}
+
+            {plan.created.length > 0 ? (
+              <div className="house-row">
+                <span className="house-tag new">New</span>
+                {plan.created.slice(0, 5).map((folder) => (
+                  <span key={folder} className="house-chip plain">
+                    <span className="ellipsis">{folder}</span>
+                  </span>
+                ))}
+                {plan.created.length > 5 ? <span className="hint">+{plan.created.length - 5}</span> : null}
+              </div>
+            ) : null}
+
+            {plan.protectedFiles.length > 0 ? (
+              <div className="house-row">
+                <span className="house-tag safe">Left alone</span>
+                <span className="hint ellipsis" title={plan.protectedFiles.map((entry) => `${entry.file.name} — ${entry.reason}`).join("\n")}>
+                  {plan.protectedFiles.length} system / tool file{plan.protectedFiles.length === 1 ? "" : "s"} kept exactly where
+                  they are
+                </span>
+              </div>
+            ) : null}
+
+            {plan.reuse.length > 0 && plan.created.length > 0 ? (
+              <span className="hint">
+                {plan.created.length} new folder{plan.created.length === 1 ? "" : "s"} for {plan.items.length + plan.protectedFiles.length}{" "}
+                file{plan.items.length + plan.protectedFiles.length === 1 ? "" : "s"} — everything else joins work you already did.
+              </span>
+            ) : null}
+
+            {!recursive && plan.merges.some((merge) => merge.moving === 0) ? (
+              <button className="hint hint-action" onClick={() => patch({ mergeDuplicates: true })}>
+                <Icon name="layers" size={11} /> Some duplicates still hold files — turn on “Subfolders” in the file list and
+                ArrangeIt will consolidate them in one pass.
+              </button>
+            ) : null}
+          </div>
+        </div>
 
         <div className="settings">
           {rule.mode === "date" ? (

@@ -19,7 +19,7 @@ import {
   FOLDER_COLORS,
   applyFolderRename,
   applyRename,
-  arrangePreview,
+  arrangePlan,
   buildInsights,
   dominantKind,
   filterDuplicateGroups,
@@ -36,6 +36,7 @@ import {
 } from "./lib/organizer/engine";
 import { DEMO_FOLDER_STYLES, DEMO_LOG, DEMO_ROOT, MOCK_FILES, MOCK_FOLDERS } from "./lib/organizer/mockData";
 import { recordHabits } from "./lib/organizer/memory";
+import { buildTree } from "./lib/organizer/tree";
 import {
   applyFolderStyle,
   commitRename,
@@ -44,7 +45,9 @@ import {
   imageSignatures,
   isTauri,
   listFolders,
+  listenScanProgress,
   pickFolder,
+  pruneEmptyFolders,
   refreshShell,
   renameFolders,
   startupFolder,
@@ -55,6 +58,7 @@ import {
   saveTextFile,
   scanFolder,
   type FolderEntry,
+  type ScanProgress,
   type Signature,
 } from "./lib/organizer/bridge";
 import type {
@@ -82,6 +86,9 @@ const INITIAL_RULE: ArrangeRule = {
   dryRun: true,
   structureId: "general:role",
   smart: DEFAULT_SMART_OPTIONS,
+  reuseExisting: true,
+  mergeDuplicates: true,
+  protectSystem: true,
 };
 
 const PRESETS: ArrangePreset[] = [
@@ -158,6 +165,9 @@ export default function App() {
   );
   const [activeId, setActiveId] = useState<string | null>(tauri ? null : (MOCK_FILES[0]?.id ?? null));
   const [recursive, setRecursive] = useState(false);
+  /** Every directory under the root, from the last scan. */
+  const [dirs, setDirs] = useState<string[]>([]);
+  const [scanProgress, setScanProgress] = useState<ScanProgress | null>(null);
 
   /* ---- task registry (replaces the old shared `busy` boolean) ---- */
   const [tasks, setTasks] = useState<Task[]>([]);
@@ -291,6 +301,7 @@ export default function App() {
 
         setFiles(result.files);
         setRoot(result.root);
+        setDirs(result.dirs ?? []);
         setSelection(new Set());
         setActiveId(result.files[0]?.id ?? null);
         setPending(new Set());
@@ -323,6 +334,7 @@ export default function App() {
         pushLog("error", "Scan failed", String(error));
         showToast("Could not read that folder", "error");
       } finally {
+        setScanProgress(null);
         endTask(task);
       }
     },
@@ -345,6 +357,23 @@ export default function App() {
       if (target) await scanInto(target, true);
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Live scan progress from the Rust scanner (or the demo's stand-in).
+  useEffect(() => {
+    let off: (() => void) | undefined;
+    let alive = true;
+    void listenScanProgress((progress) => {
+      if (!alive) return;
+      setScanProgress(progress.stage === "done" ? null : progress);
+    }).then((stop) => {
+      if (alive) off = stop;
+      else stop();
+    });
+    return () => {
+      alive = false;
+      off?.();
+    };
   }, []);
 
   const chooseFolder = useCallback(async () => {
@@ -390,7 +419,21 @@ export default function App() {
 
   const selectedFiles = useMemo(() => files.filter((f) => selection.has(f.id)), [files, selection]);
   const scopedFiles = scope === "selected" && selectedFiles.length > 0 ? selectedFiles : files;
-  const items = useMemo(() => arrangePreview(scopedFiles, rule, root), [scopedFiles, rule, root]);
+
+  /** The folders that already exist — the plan is reconciled against these. */
+  const tree = useMemo(() => buildTree(files, root, dirs), [files, root, dirs]);
+
+  const plan = useMemo(
+    () =>
+      arrangePlan(scopedFiles, rule, root, {
+        tree,
+        reuse: rule.reuseExisting !== false,
+        merge: rule.mergeDuplicates !== false,
+        protect: rule.protectSystem !== false,
+      }),
+    [scopedFiles, rule, root, tree],
+  );
+  const items = plan.items;
   const summary = useMemo(() => summarizeArrange(items), [items]);
 
   const baseGroups = useMemo(() => (scanned ? findDuplicates(files, dupOptions) : []), [files, dupOptions, scanned]);
@@ -525,6 +568,18 @@ export default function App() {
         );
         if (learned > 0) pushLog("arrange", `Remembered ${learned} placements`, "Smart will prefer these folders next time");
 
+        // Folders a merge emptied go to the Recycle Bin — that is the "clean up
+        // the crowded folders" half of the feature, and it is recoverable.
+        if (plan.prunable.length > 0) {
+          const pruned = await pruneEmptyFolders(root, plan.prunable);
+          if (pruned.removed.length > 0) {
+            pushLog("arrange", `Consolidated ${pruned.removed.length} duplicate folders`, pruned.removed.join(", "));
+            await scanInto(root, true);
+          } else if (pruned.kept.length > 0) {
+            pushLog("style", `${pruned.kept.length} duplicate folders still hold files`, pruned.kept.join(", "));
+          }
+        }
+
         showToast(`${outcome.action === "move" ? "Moved" : "Copied"} ${outcome.performed} files — Ctrl+Z to undo`);
       }
     } catch (error) {
@@ -533,7 +588,7 @@ export default function App() {
     } finally {
       endTask(task);
     }
-  }, [beginTask, endTask, files, items, pushLog, pushUndo, root, rule.action, rule.dryRun, rule.mode, showToast, summary.length]);
+  }, [beginTask, endTask, files, items, plan.prunable, pushLog, pushUndo, root, rule.action, rule.dryRun, rule.mode, scanInto, showToast, summary.length]);
 
   const togglePending = useCallback((fileId: string) => {
     setPending((prev) => {
@@ -1223,6 +1278,8 @@ export default function App() {
         onAbout={() => setAboutOpen(true)}
       />
 
+      {scanProgress ? <ScanRail progress={scanProgress} /> : null}
+
       <div className="workspace">
         <section className="panel" aria-label="Files">
           <FileList
@@ -1261,6 +1318,8 @@ export default function App() {
             presets={PRESETS}
             onPreset={(preset) => setRule({ ...rule, ...preset.patch })}
             files={scopedFiles}
+            plan={plan}
+            recursive={recursive}
           />
         ) : null}
 
@@ -1441,6 +1500,30 @@ export default function App() {
 
       <AboutDialog open={aboutOpen} onClose={() => setAboutOpen(false)} />
       <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} commands={commands} />
+    </div>
+  );
+}
+
+/**
+ * The scan rail: a thin line that only claims a percentage once the scanner has
+ * counted what it is working through, plus the running total while it counts.
+ */
+function ScanRail({ progress }: { progress: ScanProgress }) {
+  const percent = progress.total > 0 ? Math.min(100, Math.round((progress.done / progress.total) * 100)) : null;
+  const stage =
+    progress.stage === "indexing" ? "Indexing" : progress.stage === "reading" ? "Reading" : "Hashing";
+  return (
+    <div className={`scan-rail${percent === null ? " counting" : ""}`} role="status" aria-live="polite">
+      <span className="scan-rail-stage">
+        {stage}
+        {progress.current ? <span className="scan-rail-where"> · {progress.current}</span> : null}
+      </span>
+      <span className="scan-rail-track">
+        <span className="scan-rail-fill" style={{ width: percent === null ? "34%" : `${percent}%` }} />
+      </span>
+      <span className="scan-rail-value">
+        {percent === null ? `${progress.done.toLocaleString()} found` : `${percent}% · ${progress.done.toLocaleString()} / ${progress.total.toLocaleString()}`}
+      </span>
     </div>
   );
 }

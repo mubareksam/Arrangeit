@@ -11,8 +11,8 @@ Built with **Rust + Tauri 2** for the filesystem work and **React + TypeScript**
   <img src="./docs/brand/lockup-light.png" width="158" align="right" alt="ArrangeIt" />
 </picture>
 
-> ### ⬇ [Download ArrangeIt 1.9.0 for Windows (x64)](https://github.com/mubareksam/Arrangeit/releases/download/v1.9.0/ArrangeIt_1.9.0_x64-setup.exe)
-> Run `ArrangeIt_1.9.0_x64-setup.exe` — no Rust, Node or other tooling required.
+> ### ⬇ [Download ArrangeIt 2.0.0 for Windows (x64)](https://github.com/mubareksam/Arrangeit/releases/download/v2.0.0/ArrangeIt_2.0.0_x64-setup.exe)
+> Run `ArrangeIt_2.0.0_x64-setup.exe` — no Rust, Node or other tooling required.
 > Already on an older version? Just run it: the installer upgrades in place (same app id +
 > install folder), so you never end up with two copies.
 > The build is unsigned, so SmartScreen may ask for **More info → Run anyway**.
@@ -24,6 +24,45 @@ Built with **Rust + Tauri 2** for the filesystem work and **React + TypeScript**
  └───────────────┴────────────────────────────────────────────┴────────────────┘
     Ctrl+K opens the command palette from anywhere.
 ```
+
+## What's new in 2.0.0 — one house, not a new folder every time
+
+The old behaviour was the obvious one and the wrong one: work out a folder per file, create it,
+move. Run it twice and `Code` became `Code`, `03_Code`, `Code (2)` — three folders, one idea,
+and a mess that grew every time you pressed the button. The plan is now **reconciled with the
+disk before anything moves**.
+
+**It files into the folders you already have.** Every folder the plan wants is matched against
+what is already there — ignoring `01_` prefixes, plurals and synonyms, and by *meaning*:
+`Codes`, `src`, `Source` and `Projects` all mean code; `Pictures`, `Photos` and `Camera Roll` all
+mean images. An existing folder wins, prefix and all, so a second run creates **nothing**. Run it
+ten times and the result is the same tree, not ten of them.
+
+**Duplicate folders are consolidated.** When two siblings mean the same thing (`Code`, `Codes`,
+`Code_New`), one is kept, every planned file is pointed at it, and the emptied leftovers go to the
+**Recycle Bin** — the "crowded folders" half of the problem, and recoverable.
+
+**Windows is never touched.** Boot files, registry hives, page files, `desktop.ini`, `*.sys`,
+`*.efi`, `~$` Office locks, half-downloaded files, and everything inside `.git`, `node_modules`,
+`__pycache__`, `.venv`, `Windows`, `$RECYCLE.BIN` stays exactly where it is — in the planner *and*
+in the scanner, which no longer walks into those directories at all.
+
+**Nested folders are organised too.** Turn on **Subfolders** in the file list and files from any
+depth are arranged into the same top-level tree, with their real relative paths understood.
+
+**Nothing sensible is called "Other" any more.** A 12-category taxonomy (~500 extensions) names
+what a file actually is — `.mov` is a video, `.psd` and `.ai` are design, `.ttf` is a font,
+`.blend`/`.dwg` are 3D & CAD, `.sqlite`/`.parquet` are data, `.msi` is an installer, `.srt` follows
+its video. Type mode uses those categories, and a persona structure that has no role for a file
+falls back to the real one instead of dumping it in `Other`.
+
+**A scan percentage that is not a lie.** The scanner reports what it is doing — indexing, reading,
+hashing — with a running count, and a percentage only once it knows the total. The rail under the
+top bar shows `Indexing · 3 421 found`, then `Reading · 62 % · 4 210 / 6 800`.
+
+**Your call, every time.** The *House* panel in Arrange lists what will be reused, what will merge,
+what is genuinely new, and how many system files are being left alone — with **Reuse**, **Merge**
+and **Protect** switches.
 
 ## What's new in 1.9.0 — the icon Windows actually draws, and memory
 
@@ -268,7 +307,7 @@ Desktop app (needs Rust 1.77+ and `cargo install tauri-cli@^2`):
 ```bash
 cargo tauri dev
 npm run icons        # regenerate every icon from the vector master
-cargo tauri build    # → src-tauri/target/release/bundle/nsis/ArrangeIt_1.9.0_x64-setup.exe
+cargo tauri build    # → src-tauri/target/release/bundle/nsis/ArrangeIt_2.0.0_x64-setup.exe
 ```
 
 ## How it works
