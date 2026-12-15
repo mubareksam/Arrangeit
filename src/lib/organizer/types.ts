@@ -146,6 +146,12 @@ export interface ArrangeRule {
   structureId: string;
   /** Knobs for "smart" mode. */
   smart: SmartOptions;
+  /** File into folders that already exist instead of making twins (default on). */
+  reuseExisting?: boolean;
+  /** Consolidate folders that mean the same thing (default on). */
+  mergeDuplicates?: boolean;
+  /** Leave Windows / tool files exactly where they are (default on). */
+  protectSystem?: boolean;
 }
 
 /** What smart arrange is allowed to do. */

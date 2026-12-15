@@ -1,5 +1,6 @@
 pub mod arrange;
 pub mod duplicates;
+pub mod prune;
 pub mod rename;
 pub mod scan;
 pub mod shell;
@@ -8,6 +9,7 @@ pub mod style;
 
 pub use arrange::{execute_arrange, revert_files, ArrangeItem, ArrangeOutcome, RevertOutcome};
 pub use duplicates::{delete_duplicates, DeleteOutcome};
+pub use prune::{prune_empty_folders, PruneOutcome};
 pub use rename::{rename_files, RenameOutcome, RenamePair};
 pub use scan::{
     compute_hashes, image_signatures, inspect_file, list_folders, scan_folder, FileInfo, FolderEntry,

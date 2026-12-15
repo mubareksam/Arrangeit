@@ -161,6 +161,30 @@ Dates: `dateFromName()` reads `2024-05-12`, `20240512`, `IMG_20240512_113000` an
 `Screenshot 2024-05-12 at 10.22.31`; `isoDate()` prefers a name date over the modified stamp,
 because the stamp is usually the day the files were copied off the card.
 
+`taxonomy.ts`
+
+Two levels, on purpose: a **subtype** ("spreadsheet", "subtitle", "camera raw") that explains, and
+a **category** (12 of them) that becomes a folder. `classify(file)` reads `~500` extensions; when
+an extension is unknown it falls back to the kind, and only then to `other`. `categoryOfFolderName()`
+goes the other way — it reads an *existing* folder name back to a category, ignoring `01_` prefixes,
+plurals and synonyms (`Codes`, `src`, `Projects` → code), which is what makes reuse possible.
+
+`protected.ts`
+
+Never-move rules: boot files, registry hives, page and swap files, `desktop.ini`, `*.sys`,
+`*.efi`, `~$` locks, unfinished downloads, and anything inside `.git`, `node_modules`,
+`__pycache__`, `.venv`, `Windows`, `$RECYCLE.BIN`. The Rust scanner has the same list (it does not
+even descend); the planner checks again, because a rule that matches a file must never be able to
+drag it out.
+
+`tree.ts`
+
+`buildTree(files, root, dirs)` indexes the folders that already exist (relative paths, depth, the
+category each name reads as). `reconcileFolders(planned, tree, { reuse, merge })` maps every folder
+the plan wants onto that tree, segment by segment — so `2024/Images` can land in `2024/Photo` and a
+top-level `Images` can land in `Pictures` — and returns `{ map, reuse, merges, created, prunable }`.
+`prunable` is the deepest-first list of folders a merge will empty.
+
 `engine.ts`
 
 | Function | Contract |
@@ -404,6 +428,27 @@ and `Directory\Background\shell\ArrangeIt`). The app reads that folder from its 
 line: `launch_folder()` in `lib.rs` takes the first argument that is a directory, stores it in
 managed state, and `startup_folder` hands it to the UI, which prefers it over last session's
 folder.
+
+---
+
+## 7b. Scan progress and pruning
+
+`scan_folder` takes an injected `tauri::AppHandle` (JS signature unchanged) and emits
+`scan:progress` events:
+
+```json
+{ "stage": "indexing" | "reading" | "hashing" | "done", "done": 4210, "total": 6800, "current": "Projects" }
+```
+
+`stage: "indexing"` has `total: 0` on purpose — the rail shows a running count instead of a
+percentage until a percentage is honest. The UI subscribes through
+`listenScanProgress()` in `bridge.ts` (the browser demo synthesises the same events).
+
+`scan_folder` also returns `dirs` — every directory under the root, relative and forward-slashed,
+empty ones included — which is what makes merging empty duplicates possible.
+
+`prune_empty_folders(root, candidates, dryRun)` deletes only directories that are **empty**,
+deepest first, through the `trash` crate so they land in the Recycle Bin.
 
 ---
 

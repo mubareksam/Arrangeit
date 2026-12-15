@@ -48,6 +48,42 @@ export interface ScanResult {
   root: string;
   elapsedMs: number;
   truncated: boolean;
+  /** Directories under the root, relative and forward-slashed. */
+  dirs: string[];
+}
+
+export interface ScanProgress {
+  stage: "indexing" | "reading" | "hashing" | "done";
+  done: number;
+  total: number;
+  current: string;
+}
+
+/** Demo-mode listeners; in the desktop app the events come from Rust. */
+const demoProgress = new Set<(progress: ScanProgress) => void>();
+
+/**
+ * Live scan progress. `total` is 0 while the scanner is still counting, so the
+ * UI only shows a percentage once it can be honest about it.
+ */
+export async function listenScanProgress(handler: (progress: ScanProgress) => void): Promise<() => void> {
+  if (!isTauri()) {
+    demoProgress.add(handler);
+    return () => demoProgress.delete(handler);
+  }
+  const mod = await import("@tauri-apps/api/event");
+  return mod.listen<ScanProgress>("scan:progress", (event) => handler(event.payload));
+}
+
+/** Sends the empty leftovers of a merge to the Recycle Bin. */
+export async function pruneEmptyFolders(
+  root: string,
+  candidates: string[],
+  dryRun = false,
+): Promise<{ removed: string[]; kept: string[] }> {
+  if (dryRun || candidates.length === 0) return { removed: dryRun ? candidates : [], kept: [] };
+  if (!isTauri()) return { removed: candidates, kept: [] };
+  return invokeTauri<{ removed: string[]; kept: string[] }>("prune_empty_folders", { root, candidates, dryRun });
 }
 
 /**
@@ -67,19 +103,32 @@ export async function scanFolder(path: string, recursive = true, hash = false): 
   const started = performance.now();
   if (isTauri()) {
     // No fallback: whatever the disk returns is what the user sees.
-    const result = await invokeTauri<{ files: AppFile[]; root: string; truncated: boolean }>("scan_folder", {
-      path,
-      recursive,
-      hash,
-    });
+    const result = await invokeTauri<{ files: AppFile[]; root: string; truncated: boolean; dirs: string[] }>(
+      "scan_folder",
+      { path, recursive, hash },
+    );
     return { ...result, elapsedMs: Math.round(performance.now() - started) };
   }
-  await wait(380);
+  // Browser demo: the same progress shape the desktop app emits, so the rail is
+  // exercised without a Rust build.
+  const total = MOCK_FILES.length;
+  for (let step = 1; step <= 8; step += 1) {
+    await wait(45);
+    const progress: ScanProgress = {
+      stage: step < 3 ? "indexing" : "reading",
+      done: Math.round((total * step) / 8),
+      total: step < 3 ? 0 : total,
+      current: step === 1 ? "Desktop" : "",
+    };
+    for (const listener of demoProgress) listener(progress);
+  }
+  for (const listener of demoProgress) listener({ stage: "done", done: total, total, current: "" });
   return {
     files: MOCK_FILES.map((f) => ({ ...f })),
     root: "C:\\Users\\Sam\\Desktop",
     elapsedMs: Math.round(performance.now() - started),
     truncated: false,
+    dirs: [],
   };
 }
 

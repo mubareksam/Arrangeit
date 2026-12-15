@@ -41,6 +41,7 @@ import {
   type RoleRule,
 } from "./structures";
 import { readHabits, habitFolder, type HabitMap } from "./memory";
+import { categoryFolder, classify, isCategoryFolderName } from "./taxonomy";
 import { DEFAULT_SMART_OPTIONS, type AppFile, type SmartOptions } from "./types";
 
 export const DEFAULT_SMART: SmartOptions = DEFAULT_SMART_OPTIONS;
@@ -190,7 +191,8 @@ function genericRole(file: AppFile): RoleRule {
     if (role.exts?.includes(file.ext)) return role;
     if (role.kinds?.includes(file.kind)) return role;
   }
-  return { folder: "Other" };
+  const { category } = classify(file);
+  return { folder: category === "other" ? "Other" : categoryFolder(category) };
 }
 
 function bestRole(profession: Profession, file: AppFile): RoleRule {
@@ -200,6 +202,10 @@ function bestRole(profession: Profession, file: AppFile): RoleRule {
   if (known) return known;
   // Compilers leave binaries in folders that have no role for them.
   if (isProgramArtifact(file)) return { folder: PROGRAM_LEAF };
+  // A structure that cannot name the file does not get to call it "Other": the
+  // taxonomy knows a .mov is a video and a .blend is a 3D scene.
+  const { category } = classify(file);
+  if (category !== "other") return { folder: categoryFolder(category) };
   return { folder: profession.fallback };
 }
 
@@ -220,6 +226,7 @@ function roleRank(profession: Profession): (leaf: string) => number | null {
     if (leaf === PROGRAM_LEAF) return 95;
     if (leaf === "Screenshots") return 96;
     if (leaf === "Installers") return 97;
+    if (isCategoryFolderName(leaf)) return 90;
     if (profession.id === "general") {
       const index = GENERIC_ROLES.findIndex((role) => role.folder === leaf);
       return index >= 0 ? index : leaf === "Other" ? 98 : null;

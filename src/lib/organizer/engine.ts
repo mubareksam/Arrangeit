@@ -31,6 +31,9 @@ import {
   type StyleStep,
 } from "./types";
 import { structurePlan } from "./structures";
+import { buildTree, reconcileFolders, relFolder, type FolderTree, type MergeNote, type ReuseNote } from "./tree";
+import { protectionOf } from "./protected";
+import { categoryFolder, classify as classifyFile } from "./taxonomy";
 import { smartPlan } from "./smart";
 
 /* ------------------------------------------------------------------ */
@@ -217,7 +220,9 @@ export function bucketFor(file: AppFile, rule: ArrangeRule): string {
     case "date":
       return dateBucket(file.modified, rule.dateGranularity);
     case "type":
-      return KIND_CONFIG[file.kind].plural;
+      // The taxonomy knows a .ttf is a font and a .blend is a 3D scene; a type
+      // sort that parks those in "Other" while it knows better is just rude.
+      return categoryFolder(classifyFile(file).category);
     case "size":
       return sizeBucket(file.size, rule.sizeRanges);
     case "ext":
@@ -230,20 +235,9 @@ export function bucketFor(file: AppFile, rule: ArrangeRule): string {
   }
 }
 
-/**
- * Builds the complete move/copy plan. Pure and idempotent, so the UI can rebuild
- * it on every keystroke without touching disk.
- */
-export function arrangePreview(files: AppFile[], rule: ArrangeRule, basePath = ""): ArrangeItem[] {
-  const root = basePath.replace(/[\\/]+$/, "");
-  const items: ArrangeItem[] = [];
-  const push = (file: AppFile, targetFolder: string) =>
-    items.push({
-      file,
-      targetFolder,
-      targetPath: `${root}\\${targetFolder.replace(/\//g, "\\")}\\${file.name}`,
-      status: "ok",
-    });
+/** The folder each file wants, before the disk gets a say. */
+function rawFolders(files: AppFile[], rule: ArrangeRule): Map<string, string> {
+  const raw = new Map<string, string>();
 
   if (rule.mode === "similarity") {
     const buckets = similarityBuckets(files, rule.similarityThreshold);
@@ -251,23 +245,109 @@ export function arrangePreview(files: AppFile[], rule: ArrangeRule, basePath = "
       // A lone file has nothing to be similar *to* — park it in one shared bucket
       // instead of creating a folder per file.
       const targetFolder = group.length > 1 ? `Similar · ${label}` : "Unmatched";
-      for (const file of [...group].sort(byName)) push(file, targetFolder);
+      for (const file of group) raw.set(file.id, targetFolder);
     }
   } else if (rule.mode === "profession") {
     const plan = structurePlan(files, rule.structureId);
-    for (const file of files) push(file, plan.folders.get(file.id) ?? "Other");
+    for (const file of files) raw.set(file.id, plan.folders.get(file.id) ?? "Other");
   } else if (rule.mode === "smart") {
     const plan = smartPlan(files, rule.smart ?? DEFAULT_SMART_OPTIONS);
-    for (const file of files) push(file, plan.folders.get(file.id) ?? "Other");
+    for (const file of files) raw.set(file.id, plan.folders.get(file.id) ?? "Other");
   } else {
-    for (const file of files) push(file, bucketFor(file, rule));
+    for (const file of files) raw.set(file.id, bucketFor(file, rule));
+  }
+  return raw;
+}
+
+export interface ArrangePlanOptions {
+  /** The folders that already exist. Built from the files when omitted. */
+  tree?: FolderTree;
+  /** File into matching folders that already exist (default on). */
+  reuse?: boolean;
+  /** Consolidate folders that mean the same thing (default on). */
+  merge?: boolean;
+  /** Leave Windows / tool files where they are (default on). */
+  protect?: boolean;
+}
+
+export interface ArrangePlan {
+  items: ArrangeItem[];
+  /** Files deliberately left alone. */
+  protectedFiles: { file: AppFile; reason: string }[];
+  /** Planned folders that will write into an existing one. */
+  reuse: ReuseNote[];
+  /** Duplicate folders to consolidate. */
+  merges: MergeNote[];
+  /** Folders that do not exist yet. */
+  created: string[];
+  /** Folders that become empty after the move and can be removed. */
+  prunable: string[];
+  /** file id → the folder it will really be in. */
+  folders: Map<string, string>;
+}
+
+/**
+ * Builds the complete move/copy plan *and* reconciles it with what is already on
+ * disk: no duplicate folders, no second `Code`, no system file touched.
+ *
+ * Pure and idempotent, so the UI can rebuild it on every keystroke without
+ * touching disk.
+ */
+export function arrangePlan(
+  files: AppFile[],
+  rule: ArrangeRule,
+  basePath = "",
+  options: ArrangePlanOptions = {},
+): ArrangePlan {
+  const root = basePath.replace(/[\\/]+$/, "");
+  const protect = options.protect ?? true;
+  const reuse = options.reuse ?? true;
+  const merge = options.merge ?? true;
+
+  /* ---- 1. leave the system alone ---------------------------------- */
+
+  const movable: AppFile[] = [];
+  const protectedFiles: { file: AppFile; reason: string }[] = [];
+  for (const file of files) {
+    if (protect) {
+      const protection = protectionOf(file, relFolder(file.path, root));
+      if (protection) {
+        protectedFiles.push({ file, reason: protection.reason });
+        continue;
+      }
+    }
+    movable.push(file);
+  }
+
+  /* ---- 2. what each file wants ------------------------------------ */
+
+  const raw = rawFolders(movable, rule);
+
+  /* ---- 3. what the disk already has ------------------------------- */
+
+  const tree = options.tree ?? buildTree(files, root);
+  const reconciled = reconcileFolders([...new Set(raw.values())], tree, { reuse, merge });
+
+  const folders = new Map<string, string>();
+  for (const file of movable) folders.set(file.id, reconciled.folder(raw.get(file.id) ?? ""));
+
+  /* ---- 4. items --------------------------------------------------- */
+
+  const items: ArrangeItem[] = [];
+  for (const file of movable) {
+    const targetFolder = folders.get(file.id) ?? "";
+    if (!targetFolder) continue;
+    items.push({
+      file,
+      targetFolder,
+      targetPath: `${root}\\${targetFolder.replace(/\//g, "\\")}\\${file.name}`,
+      status: "ok",
+    });
   }
 
   // Drop no-op moves: a file already sitting in its planned folder must not
   // create an empty folder just to be "moved" onto itself.
-  const meaningful = items.filter(
-    (item) => item.file.path.toLowerCase() !== item.targetPath.toLowerCase(),
-  );
+  const meaningful = items.filter((item) => item.file.path.toLowerCase() !== item.targetPath.toLowerCase());
 
   // Collision detection: two selected files landing on the same name+folder.
   const seen = new Map<string, number>();
@@ -280,9 +360,41 @@ export function arrangePreview(files: AppFile[], rule: ArrangeRule, basePath = "
     if ((seen.get(key) ?? 0) > 1) item.status = "collision";
   }
 
-  return meaningful.sort(
+  /* ---- 5. honest counts for the report ---------------------------- */
+
+  const perPlanned = new Map<string, number>();
+  for (const file of movable) {
+    const planned = raw.get(file.id) ?? "";
+    perPlanned.set(planned, (perPlanned.get(planned) ?? 0) + 1);
+  }
+  for (const note of reconciled.reuse) note.files = perPlanned.get(note.from) ?? 0;
+
+  for (const mergeNote of reconciled.merges) {
+    const sources = mergeNote.sources.map((source) => source.rel.toLowerCase().replace(/\\/g, "/"));
+    mergeNote.moving = movable.filter((file) => {
+      const rel = relFolder(file.path, root).toLowerCase();
+      return sources.some((source) => rel === source || rel.startsWith(`${source}/`));
+    }).length;
+  }
+
+  meaningful.sort(
     (a, b) => a.targetFolder.localeCompare(b.targetFolder, undefined, { numeric: true }) || byName(a.file, b.file),
   );
+
+  return {
+    items: meaningful,
+    protectedFiles,
+    reuse: reconciled.reuse,
+    merges: reconciled.merges,
+    created: reconciled.created,
+    prunable: reconciled.prunable,
+    folders,
+  };
+}
+
+/** Kept for callers that only want the moves. */
+export function arrangePreview(files: AppFile[], rule: ArrangeRule, basePath = "", options: ArrangePlanOptions = {}): ArrangeItem[] {
+  return arrangePlan(files, rule, basePath, options).items;
 }
 
 export function summarizeArrange(items: ArrangeItem[]): ArrangeSummaryRow[] {

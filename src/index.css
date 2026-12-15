@@ -3223,3 +3223,186 @@ button.brand:focus-visible {
 [data-perf="low"] .mode:hover {
   transform: none;
 }
+
+/* ------------------------------------------------------------------ */
+/* The house — reuse, merges, what is new                              */
+/* ------------------------------------------------------------------ */
+
+.house {
+  border: 1px solid var(--border-soft);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--surface-2) 45%, transparent);
+  overflow: hidden;
+}
+
+.house-head {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 9px;
+  border-bottom: 1px solid var(--border-soft);
+}
+
+.house-head .label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 10.5px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+
+.house-head .chip {
+  height: 20px;
+  padding: 0 8px;
+  font-size: 10.5px;
+  opacity: 0.62;
+}
+
+.house-head .chip[data-active="true"] {
+  opacity: 1;
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  color: var(--accent);
+}
+
+.house-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 9px;
+}
+
+.house-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  min-width: 0;
+}
+
+.house-tag {
+  flex: 0 0 auto;
+  font-size: 9.5px;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  padding: 2px 6px;
+  border-radius: 6px;
+  border: 1px solid var(--border-soft);
+  color: var(--text-3);
+}
+
+.house-tag.reuse {
+  color: #3ddc9a;
+  border-color: color-mix(in srgb, #3ddc9a 38%, transparent);
+  background: color-mix(in srgb, #3ddc9a 9%, transparent);
+}
+
+.house-tag.merge {
+  color: #fbbf24;
+  border-color: color-mix(in srgb, #fbbf24 38%, transparent);
+  background: color-mix(in srgb, #fbbf24 9%, transparent);
+}
+
+.house-tag.new {
+  color: #7dd3fc;
+  border-color: color-mix(in srgb, #7dd3fc 38%, transparent);
+  background: color-mix(in srgb, #7dd3fc 9%, transparent);
+}
+
+.house-tag.safe {
+  color: #a5b4fc;
+  border-color: color-mix(in srgb, #a5b4fc 38%, transparent);
+  background: color-mix(in srgb, #a5b4fc 9%, transparent);
+}
+
+.house-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 190px;
+  height: 21px;
+  padding: 0 8px;
+  font-size: 10.5px;
+  border-radius: 7px;
+  border: 1px solid var(--border-soft);
+  background: color-mix(in srgb, var(--surface-2) 70%, transparent);
+  color: var(--text-2);
+}
+
+.house-chip.plain {
+  color: var(--text-3);
+  border-style: dashed;
+}
+
+.house-chip b {
+  color: var(--text-1);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ------------------------------------------------------------------ */
+/* Scan rail                                                          */
+/* ------------------------------------------------------------------ */
+
+.scan-rail {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 5px 14px 6px;
+  font-size: 10.5px;
+  color: var(--text-3);
+  border-bottom: 1px solid var(--border-soft);
+  background: color-mix(in srgb, var(--accent) 4%, transparent);
+}
+
+.scan-rail-stage {
+  flex: 0 0 auto;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  font-size: 9.5px;
+  color: var(--text-2);
+}
+
+.scan-rail-where {
+  text-transform: none;
+  letter-spacing: 0;
+  color: var(--text-3);
+}
+
+.scan-rail-track {
+  position: relative;
+  flex: 1 1 auto;
+  height: 3px;
+  border-radius: 3px;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--text-3) 22%, transparent);
+}
+
+.scan-rail-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: 3px;
+  background: linear-gradient(90deg, #5cc8f8, #2e7be4 60%, #161ccb);
+  transition: width 120ms linear;
+}
+
+.scan-rail.counting .scan-rail-fill {
+  animation: scan-rail-slide 1.1s ease-in-out infinite;
+}
+
+@keyframes scan-rail-slide {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(320%);
+  }
+}
+
+.scan-rail-value {
+  flex: 0 0 auto;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-2);
+}

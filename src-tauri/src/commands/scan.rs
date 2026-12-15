@@ -13,6 +13,7 @@
 use crate::model::{ext_of, kind_for_ext, AppFile};
 use rayon::prelude::*;
 use serde::Serialize;
+use tauri::Emitter;
 use sha2::{Digest, Sha256};
 use std::fs::File;
 use std::io::Read;
@@ -35,6 +36,54 @@ pub struct ScanResult {
     pub files: Vec<AppFile>,
     pub root: String,
     pub truncated: bool,
+    /// Every directory under the root, relative and forward-slashed. Empty
+    /// folders are included: they are exactly the duplicates worth merging.
+    pub dirs: Vec<String>,
+}
+
+/// Emitted while a scan runs, so the UI can show real progress instead of a
+/// spinner. `total == 0` means "still counting" — the percentage is only shown
+/// once it is honest.
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScanProgress {
+    pub stage: &'static str,
+    pub done: usize,
+    pub total: usize,
+    pub current: String,
+}
+
+/// Directories the scanner never walks into. Kept in step with
+/// `src/lib/organizer/protected.ts` — belt, braces, and a fast scan.
+fn skip_dir(name: &str) -> bool {
+    const SKIP: [&str; 24] = [
+        "windows",
+        "winnt",
+        "program files",
+        "program files (x86)",
+        "programdata",
+        "appdata",
+        "application data",
+        "recovery",
+        "boot",
+        "perflogs",
+        "config.msi",
+        "msocache",
+        "$windows.~bt",
+        "$windows.~ws",
+        "$recycle.bin",
+        "system volume information",
+        "$sysreset",
+        "windows.old",
+        ".git",
+        ".svn",
+        ".hg",
+        "node_modules",
+        "__pycache__",
+        ".venv",
+    ];
+    let lower = name.to_ascii_lowercase();
+    SKIP.contains(&lower.as_str()) || lower == ".tox" || lower == ".gradle" || lower == ".idea"
 }
 
 #[derive(Serialize)]
@@ -176,8 +225,15 @@ fn build_file(path: &PathBuf) -> Option<AppFile> {
     })
 }
 
+/// Pass 1: paths, sizes and timestamps — plus two progress events per chunk so
+/// the UI can show a real percentage, and the directory list the planner needs.
 #[tauri::command]
-pub async fn scan_folder(path: String, recursive: bool, hash: bool) -> Result<ScanResult, String> {
+pub async fn scan_folder(
+    app: tauri::AppHandle,
+    path: String,
+    recursive: bool,
+    hash: bool,
+) -> Result<ScanResult, String> {
     let root = PathBuf::from(&path);
     if !root.exists() {
         return Err(format!("Folder not found: {path}"));
@@ -186,37 +242,90 @@ pub async fn scan_folder(path: String, recursive: bool, hash: bool) -> Result<Sc
         return Err(format!("Not a folder: {path}"));
     }
 
-    let walker = if recursive {
-        WalkDir::new(&root).follow_links(false).into_iter()
-    } else {
-        WalkDir::new(&root).max_depth(1).follow_links(false).into_iter()
-    };
+    let max_depth = if recursive { usize::MAX } else { 1 };
+
+    // ---- indexing: names only, no metadata, no file opened -----------------
+    let walker = WalkDir::new(&root)
+        .max_depth(max_depth)
+        .follow_links(false)
+        .into_iter()
+        .filter_entry(|entry| !entry.file_type().is_dir() || !skip_dir(&entry.file_name().to_string_lossy()));
 
     let mut paths: Vec<PathBuf> = Vec::new();
+    let mut dirs: Vec<String> = Vec::new();
     let mut truncated = false;
+    let mut indexed = 0usize;
     for entry in walker.filter_map(Result::ok) {
-        if entry.file_type().is_file() {
-            if is_metadata_name(&entry.file_name().to_string_lossy()) {
-                continue;
+        if entry.depth() == 0 {
+            continue;
+        }
+        if entry.file_type().is_dir() {
+            if let Ok(rel) = entry.path().strip_prefix(&root) {
+                dirs.push(rel.to_string_lossy().replace('\\', "/"));
             }
-            paths.push(entry.into_path());
-            if paths.len() >= MAX_FILES {
-                truncated = true;
-                break;
-            }
+            continue;
+        }
+        if !entry.file_type().is_file() {
+            continue;
+        }
+        if is_metadata_name(&entry.file_name().to_string_lossy()) {
+            continue;
+        }
+        paths.push(entry.into_path());
+        indexed += 1;
+        if indexed % 500 == 0 {
+            let _ = app.emit(
+                "scan:progress",
+                ScanProgress { stage: "indexing", done: indexed, total: 0, current: String::new() },
+            );
+        }
+        if paths.len() >= MAX_FILES {
+            truncated = true;
+            break;
         }
     }
 
-    let mut files: Vec<AppFile> = paths.par_iter().filter_map(build_file).collect();
+    // ---- reading: metadata in chunks, so progress is reportable ------------
+    let total = paths.len();
+    let mut files: Vec<AppFile> = Vec::with_capacity(total);
+    let mut done = 0usize;
+    for chunk in paths.chunks(256) {
+        let mut part: Vec<AppFile> = chunk.par_iter().filter_map(build_file).collect();
+        files.append(&mut part);
+        done += chunk.len();
+        let current = chunk
+            .last()
+            .and_then(|path| path.parent())
+            .and_then(|path| path.file_name())
+            .map(|name| name.to_string_lossy().to_string())
+            .unwrap_or_default();
+        let _ = app.emit(
+            "scan:progress",
+            ScanProgress { stage: "reading", done, total, current },
+        );
+    }
 
     if hash {
-        files.par_iter_mut().for_each(|file| {
-            file.hash = sha256_prefix(Path::new(&file.path));
-        });
+        let mut hashed = 0usize;
+        for chunk in files.chunks_mut(256) {
+            chunk.par_iter_mut().for_each(|file| {
+                file.hash = sha256_prefix(Path::new(&file.path));
+            });
+            hashed += chunk.len();
+            let _ = app.emit(
+                "scan:progress",
+                ScanProgress { stage: "hashing", done: hashed, total, current: String::new() },
+            );
+        }
     }
 
     files.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
-    Ok(ScanResult { files, root: root.to_string_lossy().to_string(), truncated })
+    let _ = app.emit(
+        "scan:progress",
+        ScanProgress { stage: "done", done: files.len(), total, current: String::new() },
+    );
+
+    Ok(ScanResult { files, root: root.to_string_lossy().to_string(), truncated, dirs })
 }
 
 /// Expensive details for a single file — called by the preview pane.
