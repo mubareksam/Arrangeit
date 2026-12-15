@@ -3775,3 +3775,212 @@ button.brand:focus-visible {
   background: color-mix(in srgb, var(--text-3) 16%, transparent);
   text-decoration: none;
 }
+
+/* ------------------------------------------------------------------ */
+/* One folder — collapsing the pile into a tree                        */
+/* ------------------------------------------------------------------ */
+
+.foldcard {
+  border: 1px solid color-mix(in srgb, var(--accent) 30%, var(--border-soft));
+  border-radius: 12px;
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--accent) 7%, transparent), transparent 60%),
+    color-mix(in srgb, var(--surface-2) 45%, transparent);
+  overflow: hidden;
+}
+
+.foldcard[data-empty] {
+  border-color: var(--border-soft);
+  background: color-mix(in srgb, var(--surface-2) 45%, transparent);
+}
+
+.foldcard-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 9px;
+  border-bottom: 1px solid var(--border-soft);
+}
+
+.foldcard-head .label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 10.5px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+
+.fold-badge {
+  font-size: 10px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--accent) 40%, transparent);
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+
+.foldcard-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 9px;
+  min-width: 0;
+}
+
+.fold-promise {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--text-2);
+}
+
+.fold-nums {
+  display: flex;
+  align-items: flex-end;
+  gap: 9px;
+}
+
+.fold-num {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.1;
+  min-width: 0;
+}
+
+.fold-num b {
+  font-size: 20px;
+  font-weight: 650;
+  color: var(--text-1);
+}
+
+.fold-num em {
+  font-style: normal;
+  font-size: 9.5px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--text-3);
+  white-space: nowrap;
+}
+
+.fold-pills {
+  margin-left: auto;
+  display: flex;
+  gap: 4px;
+  align-items: center;
+}
+
+.fold-pill {
+  font-size: 9.5px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--text-3);
+  border: 1px solid var(--border-soft);
+  border-radius: 999px;
+  padding: 2px 7px;
+  white-space: nowrap;
+}
+
+.fold-nums > svg {
+  color: var(--accent);
+  flex: 0 0 auto;
+  opacity: 0.7;
+}
+
+.fold-tree {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 7px 8px;
+  border-radius: 9px;
+  border: 1px solid var(--border-soft);
+  background: color-mix(in srgb, var(--surface-1) 60%, transparent);
+  font-size: 11px;
+  max-height: 190px;
+  overflow-y: auto;
+}
+
+.fold-trunk {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  color: var(--text-1);
+}
+
+.fold-trunk svg {
+  color: var(--accent);
+  flex: 0 0 auto;
+}
+
+.fold-count {
+  margin-left: auto;
+  font-size: 10px;
+  color: var(--text-3);
+  white-space: nowrap;
+}
+
+.fold-area {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+  min-width: 0;
+  padding-left: 16px;
+  color: var(--text-2);
+}
+
+.fold-area > svg {
+  flex: 0 0 auto;
+  color: var(--text-3);
+}
+
+.fold-area-name {
+  font-weight: 550;
+  color: var(--text-1);
+  max-width: 110px;
+}
+
+.fold-area-meta {
+  font-size: 9.5px;
+  color: var(--text-3);
+  padding: 0 5px;
+  border-radius: 5px;
+  border: 1px solid var(--border-soft);
+}
+
+.fold-leaf {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  font-size: 10px;
+  color: var(--text-2);
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--surface-3) 55%, transparent);
+  white-space: nowrap;
+}
+
+.fold-leaf b {
+  font-size: 9px;
+  font-weight: 600;
+  color: var(--text-3);
+}
+
+.fold-leaf.more {
+  color: var(--text-3);
+  background: transparent;
+}
+
+.fold-cta .btn {
+  width: 100%;
+  justify-content: center;
+}
+
+.fold-foot {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}

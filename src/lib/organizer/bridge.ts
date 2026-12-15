@@ -692,6 +692,33 @@ export async function revertFiles(ops: UndoOp[]): Promise<RevertOutcome> {
   let reverted = 0;
   for (const op of ops) {
     const at = trimEnd(op.to).toLowerCase();
+
+    // A folder move is an undo op too: rename the whole subtree back, exactly
+    // as the desktop build does, instead of silently skipping it.
+    const targetRel = relPath(op.to, DEMO_ROOT);
+    const dirIndex = state.dirs.findIndex((dir) => dir.toLowerCase() === targetRel.toLowerCase());
+    if (dirIndex >= 0) {
+      const sourceRel = state.dirs[dirIndex];
+      const backRel = relPath(op.from, DEMO_ROOT);
+      const backParent = backRel.includes("/") ? backRel.slice(0, backRel.lastIndexOf("/")) : "";
+      ensureDir(backParent);
+      const oldAbs = toAbs(sourceRel);
+      const newAbs = toAbs(backRel);
+      state.dirs = state.dirs.map((dir) => {
+        const lower = dir.toLowerCase();
+        if (lower === sourceRel.toLowerCase()) return backRel;
+        if (lower.startsWith(`${sourceRel.toLowerCase()}/`)) return `${backRel}${dir.slice(sourceRel.length)}`;
+        return dir;
+      });
+      state.files = state.files.map((file) =>
+        isUnder(file.path, oldAbs)
+          ? { ...file, path: `${newAbs}${file.path.slice(trimEnd(oldAbs).length)}`, folder: baseNameOf(newAbs) }
+          : file,
+      );
+      reverted += 1;
+      continue;
+    }
+
     const index = state.files.findIndex((file) => trimEnd(file.path).toLowerCase() === at);
     if (index < 0) continue;
     ensureDir(relPath(parentOfPath(op.from), DEMO_ROOT));
