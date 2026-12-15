@@ -212,6 +212,12 @@ intents → groups → moves:
    protected folder, never a folder into itself or its own child, never where a folder of that name
    already exists, never an empty folder.
 
+A run never deletes a source folder: `cleanupEmptied` (default **off**) gates
+`emptiedFolders()` and its prune, because Ctrl+Z cannot recreate a deleted
+directory. Undo therefore reverts the file moves, prunes the buckets the run
+created, and rescans — `scanInto` takes a `recursiveOverride` so the Subfolders
+switch does not rescan with the previous value.
+
 `respectFolders` (default on) lives in `engine.ts`: files inside a folder that already has subfolders
 are **not lifted out**, so a collection is never dissolved into root-level buckets. The exception is a
 duplicate folder being consolidated (its files must move for the merge to work). `emptiedFolders()`

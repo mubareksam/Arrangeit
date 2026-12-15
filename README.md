@@ -11,8 +11,8 @@ Built with **Rust + Tauri 2** for the filesystem work and **React + TypeScript**
   <img src="./docs/brand/lockup-light.png" width="158" align="right" alt="ArrangeIt" />
 </picture>
 
-> ### ⬇ [Download ArrangeIt 2.2.1 for Windows (x64)](https://github.com/mubareksam/Arrangeit/releases/download/v2.2.1/ArrangeIt_2.2.1_x64-setup.exe)
-> Run `ArrangeIt_2.2.1_x64-setup.exe` — no Rust, Node or other tooling required.
+> ### ⬇ [Download ArrangeIt 2.2.2 for Windows (x64)](https://github.com/mubareksam/Arrangeit/releases/download/v2.2.2/ArrangeIt_2.2.2_x64-setup.exe)
+> Run `ArrangeIt_2.2.2_x64-setup.exe` — no Rust, Node or other tooling required.
 > Already on an older version? Just run it: the installer upgrades in place (same app id +
 > install folder), so you never end up with two copies.
 > The build is unsigned, so SmartScreen may ask for **More info → Run anyway**.
@@ -24,6 +24,34 @@ Built with **Rust + Tauri 2** for the filesystem work and **React + TypeScript**
  └───────────────┴────────────────────────────────────────────┴────────────────┘
     Ctrl+K opens the command palette from anywhere.
 ```
+
+## What's new in 2.2.2 — the panel explains itself, and nothing is deleted behind you
+
+A run used to end in a void: the plan emptied, the panel went quiet, and the
+button still said **Move 0 files**. Worse, 2.2 quietly sent every folder the run
+had emptied to the Recycle Bin — the folder you arranged *from* disappeared, and
+Ctrl+Z could not bring back a directory.
+
+- **The panel leads with what happened.** After a real run the Arrange panel
+  opens with *"Moved 40 files into 6 folders"*, an **Undo** button, and a note
+  naming the folders that are now empty.
+- **Source folders are kept.** Emptying a folder no longer deletes it. If you do
+  want them gone, *The house → Remove empties* sends them to the Recycle Bin.
+  Shipped **off**, because a folder you made is structure, not clutter.
+- **The action bar tells the truth** — "Nothing to move" and "everything is
+  filed" instead of `Move 0 files`, and a badge that says *nothing to move*.
+- **Undo is whole again.** It puts files back, recreates the folders they came
+  from, removes the buckets the run created, and rescans, so the list agrees with
+  the disk.
+- **Subfolders actually rescans.** It used to re-read the folder with the value
+  it had *before* the click, so the switch looked dead until you pressed it twice.
+- **The status bar stopped overflowing.** A class name (`mode`) collided with the
+  Arrange mode tiles' 9px padding, blowing the 30px bar out to 49px and clipping
+  the bottom of the window.
+- **Toasts get out of the way** — bottom-right, above the status bar, never over
+  the primary button.
+- **The browser demo really moves files.** Press Move and the list re-files,
+  folders appear, counts change; Undo puts it all back.
 
 ## What's new in 2.2.1 — you can see the folders
 
@@ -385,7 +413,7 @@ Desktop app (needs Rust 1.77+ and `cargo install tauri-cli@^2`):
 ```bash
 cargo tauri dev
 npm run icons        # regenerate every icon from the vector master
-cargo tauri build    # → src-tauri/target/release/bundle/nsis/ArrangeIt_2.2.1_x64-setup.exe
+cargo tauri build    # → src-tauri/target/release/bundle/nsis/ArrangeIt_2.2.2_x64-setup.exe
 ```
 
 ## How it works

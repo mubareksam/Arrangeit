@@ -705,14 +705,18 @@ button {
   font-variant-numeric: tabular-nums;
 }
 
-.statusbar .mode {
+/* NB: this used to be `class="mode"`, which collided with the Arrange mode
+   tiles (9px padding) and blew the 30px status bar out to 49px, clipping it. */
+.statusbar .status-mode {
   display: inline-flex;
+  min-width: 0;
+  white-space: nowrap;
   align-items: center;
   gap: 6px;
   color: var(--text-2);
 }
 
-.statusbar .mode::before {
+.statusbar .status-mode::before {
   content: "";
   width: 6px;
   height: 6px;
@@ -721,7 +725,7 @@ button {
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--warn) 18%, transparent), 0 0 12px var(--warn);
 }
 
-.statusbar .mode[data-live="true"]::before {
+.statusbar .status-mode[data-live="true"]::before {
   background: var(--ok);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok) 18%, transparent), 0 0 12px var(--ok);
 }
@@ -3636,4 +3640,110 @@ button.brand:focus-visible {
 .filerow.folderrow:focus-visible .folderopen {
   opacity: 1;
   color: var(--accent);
+}
+
+/* ---- the panel foot must not wrap into the list ---------------------- */
+.files-foot {
+  flex-wrap: nowrap;
+  min-width: 0;
+  gap: 7px;
+}
+
+.files-foot > .tnum {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.files-foot .chip,
+.files-foot .switch {
+  flex: 0 0 auto;
+}
+
+.files-foot.demo {
+  border-top: 0;
+  padding-top: 0;
+  gap: 6px;
+}
+
+.demo-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: 0 0 auto;
+  padding: 2px 7px;
+  border-radius: 99px;
+  font-size: 10px;
+  color: var(--warn);
+  background: color-mix(in srgb, var(--warn) 14%, transparent);
+  border: 1px solid color-mix(in srgb, var(--warn) 26%, transparent);
+}
+
+.files-foot.demo .hint {
+  min-width: 0;
+}
+
+/* ---- what the last run did ------------------------------------------ */
+.runresult {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  margin: 13px 13px 0;
+  padding: 10px 11px;
+  border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--ok) 26%, var(--border-soft));
+  background: color-mix(in srgb, var(--ok) 9%, transparent);
+}
+
+.runresult-ico {
+  width: 22px;
+  height: 22px;
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  border-radius: 8px;
+  color: var(--ok);
+  background: color-mix(in srgb, var(--ok) 18%, transparent);
+}
+
+.runresult-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1 1 auto;
+  font-size: 11.5px;
+}
+
+.runresult-text strong {
+  font-weight: 600;
+  color: var(--text);
+}
+
+.runresult-text em {
+  font-style: normal;
+  font-size: 10.5px;
+  color: var(--text-3);
+}
+
+.runresult > .btn {
+  flex: 0 0 auto;
+}
+
+/* ---- toasts stay clear of the action bar ---------------------------- */
+.toast {
+  left: auto;
+  right: 18px;
+  bottom: 62px;
+  transform: none;
+  max-width: min(380px, calc(100vw - 36px));
+  animation: toast-in-right 0.2s var(--ease);
+}
+
+@keyframes toast-in-right {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
 }

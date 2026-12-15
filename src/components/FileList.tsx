@@ -356,9 +356,12 @@ export function FileList({
         />
       </div>
       {demo ? (
-        <div className="files-foot" style={{ borderTop: 0, paddingTop: 0, color: "var(--warn)" }}>
-          <Icon name="info" size={12} />
-          <span>Demo data — install the desktop app for real folders</span>
+        <div className="files-foot demo">
+          <span className="demo-pill" title="Demo data — install the desktop app for real folders">
+            <Icon name="info" size={11} />
+            Demo data
+          </span>
+          <span className="ellipsis hint">Seeded folders, real moves</span>
         </div>
       ) : null}
     </>
