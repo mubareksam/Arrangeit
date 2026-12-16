@@ -18,6 +18,7 @@ import { runnableFolderMoves, type FolderGroup, type FolderMove, type FolderStra
 import { forgetHabits } from "../../lib/organizer/memory";
 import type { HousePlan } from "../../lib/organizer/house";
 import { FoldCard } from "./FoldCard";
+import type { ProjectCluster } from "../../lib/organizer/projects";
 import {
   DEFAULT_SIZE_RANGES,
   DEFAULT_SMART_OPTIONS,
@@ -140,6 +141,8 @@ export function ArrangeTab({
   housePlan,
   houseVisible,
   onFoldHouse,
+  relatedGroups,
+  onShowRelated,
 }: {
   rule: ArrangeRule;
   setRule: (next: ArrangeRule) => void;
@@ -172,6 +175,9 @@ export function ArrangeTab({
   /** False while browsing deeper inside the house — there is nothing to fold there. */
   houseVisible: boolean;
   onFoldHouse: () => void;
+  /** v2.5 — files that belong together across folders. Suggestion only. */
+  relatedGroups?: ProjectCluster[];
+  onShowRelated?: (cluster: ProjectCluster) => void;
 }) {
   const patch = (next: Partial<ArrangeRule>) => setRule({ ...rule, ...next });
   const collisions = items.filter((i) => i.status === "collision").length;
@@ -344,6 +350,15 @@ export function ArrangeTab({
                 {smart.report.confidence}% confident
               </span>
             </div>
+
+            {smart.report.confidenceParts.length > 0 ? (
+              <div className="smart-breakdown">
+                <span className="label">Why {smart.report.confidence} %</span>
+                <span className="hint">
+                  {smart.report.confidenceParts.join(" · ")} · capped at 97 so it never claims certainty
+                </span>
+              </div>
+            ) : null}
 
             {smart.report.disciplines.length > 0 ? (
               <div className="persona-variants smart-disciplines">
@@ -650,9 +665,29 @@ export function ArrangeTab({
               <div className="house-row">
                 <span className="house-tag safe">Left alone</span>
                 <span className="hint ellipsis" title={plan.protectedFiles.map((entry) => `${entry.file.name} — ${entry.reason}`).join("\n")}>
-                  {plan.protectedFiles.length} system / tool file{plan.protectedFiles.length === 1 ? "" : "s"} kept exactly where
-                  they are
+                  {plan.protectedFiles.length} file{plan.protectedFiles.length === 1 ? "" : "s"} kept exactly where they are
+                  — system files and folders you protected
                 </span>
+              </div>
+            ) : null}
+
+            {plan.earnedFolders.length > 0 || plan.skippedFolders.length > 0 ? (
+              <div className="house-row">
+                <span className="house-tag new">Will create {plan.earnedFolders.length}</span>
+                {plan.earnedFolders.slice(0, 4).map((earned) => (
+                  <span key={earned.folder} className="house-chip plain" title={earned.reason}>
+                    <span className="ellipsis">{earned.folder}</span>
+                    <b>{earned.files}</b>
+                  </span>
+                ))}
+                {plan.skippedFolders.length > 0 ? (
+                  <span
+                    className="hint ellipsis"
+                    title={plan.skippedFolders.map((entry) => `${entry.folder} — ${entry.reason}`).join("\n")}
+                  >
+                    Skipped (empty) {plan.skippedFolders.length} — a folder only earns a place when something lands in it
+                  </span>
+                ) : null}
               </div>
             ) : null}
 
@@ -673,6 +708,36 @@ export function ArrangeTab({
         </div>
 
         {houseVisible ? <FoldCard plan={housePlan} busy={busy} dryRun={rule.dryRun} onFold={onFoldHouse} /> : null}
+
+        {relatedGroups && relatedGroups.length > 0 ? (
+          <div className="relatedcard">
+            <div className="foldcard-head">
+              <span className="label">
+                <Icon name="link" size={11} /> Related files
+              </span>
+              <span className="spacer" />
+              <span className="fold-badge tnum">{relatedGroups.length}</span>
+            </div>
+            <div className="relatedcard-body">
+              {relatedGroups.slice(0, 3).map((cluster) => (
+                <div className="relatedrow" key={cluster.id}>
+                  <span className="relatedrow-label">{cluster.label}</span>
+                  <span className="hint ellipsis" title={cluster.reason}>
+                    {cluster.files.length} files · {cluster.folders.length} folder
+                    {cluster.folders.length === 1 ? "" : "s"} · {cluster.destination}
+                  </span>
+                  <button className="btn sm ghost" onClick={() => onShowRelated?.(cluster)}>
+                    Show
+                  </button>
+                </div>
+              ))}
+              <span className="hint">
+                Two independent signals or none: a shared word in the name, close dates, kindred file types. Nothing here
+                moves on its own.
+              </span>
+            </div>
+          </div>
+        ) : null}
 
         <div className="folderplan">
           <div className="folderplan-head">

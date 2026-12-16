@@ -41,6 +41,7 @@ import {
   type RoleRule,
 } from "./structures";
 import { readHabits, habitFolder, type HabitMap } from "./memory";
+import { detectProjects as detectProjectClusters } from "./projects";
 import { categoryFolder, classify, isCategoryFolderName } from "./taxonomy";
 import { DEFAULT_SMART_OPTIONS, type AppFile, type SmartOptions } from "./types";
 
@@ -93,6 +94,14 @@ export interface SmartReport {
   keptTogether: SmartKept[];
   /** Files placed by your own habits rather than by the rules. */
   habits: SmartHabit[];
+  /**
+   * v2.5 — files that belong to the same piece of work, and where that work
+   * would live. Suggestion only: nothing here changes a destination unless the
+   * user opens it and confirms a plan.
+   */
+  relatedGroups: { id: string; label: string; files: AppFile[]; destination: string; reason: string }[];
+  /** v2.5 — how the confidence number was reached, in words. */
+  confidenceParts: string[];
   notes: string[];
   folders: number;
 }
@@ -275,6 +284,8 @@ export function smartPlan(files: AppFile[], options: SmartOptions, habits: Habit
         groups: [],
         keptTogether: [],
         habits: [],
+        relatedGroups: [],
+        confidenceParts: ["nothing scanned yet"],
         notes: [],
         folders: 0,
       },
@@ -518,10 +529,29 @@ export function smartPlan(files: AppFile[], options: SmartOptions, habits: Habit
   }));
 
   const covered = files.filter((file) => evidence(file, ownerByFile.get(file.id) ?? primary) >= 1.5).length;
-  const confidence = Math.max(
-    24,
-    Math.min(97, Math.round(30 + (covered / files.length) * 52 + (projects.size > 0 ? 7 : 0) + (mixed ? 4 : 0))),
-  );
+  const coverage = Math.round((covered / Math.max(1, files.length)) * 52);
+  const projectBonus = projects.size > 0 ? 7 : 0;
+  const mixedBonus = mixed ? 4 : 0;
+  const confidence = Math.max(24, Math.min(97, Math.round(30 + coverage + projectBonus + mixedBonus)));
+
+  // The number, spelled out: where the confidence comes from, not just its size.
+  const confidenceParts = [
+    "base 30",
+    `${coverage} from files that match a discipline`,
+    ...(projectBonus ? [`${projectBonus} from project names`] : []),
+    ...(mixedBonus ? [`${mixedBonus} from mixed work`] : []),
+  ];
+
+  const relatedGroups = detectProjectClusters(files, "", { companions: "exclude" })
+    .filter((cluster) => cluster.files.length >= 3)
+    .slice(0, 4)
+    .map((cluster) => ({
+      id: cluster.id,
+      label: cluster.label,
+      files: cluster.files,
+      destination: cluster.destination,
+      reason: cluster.reason,
+    }));
 
   const notes: string[] = [];
   if (mixed) {
@@ -576,6 +606,8 @@ export function smartPlan(files: AppFile[], options: SmartOptions, habits: Habit
       groups,
       keptTogether: kept,
       habits: habitsUsed,
+      relatedGroups,
+      confidenceParts,
       notes,
       folders: byFolder.size,
     },

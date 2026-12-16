@@ -120,7 +120,27 @@ const SEEDS: Seed[] = [
   ["boom-02.wav", "sfx booms", 1_180_000, "2023-05-02T10:05:00"],
   ["whoosh-01.wav", "sfx fx", 640_000, "2023-05-03T10:00:00"],
   ["typo-01.wav", "sfx typo", 210_000, "2023-05-04T10:00:00"],
+
+  // One piece of work, four kinds of file, three folders: the case that only a
+  // *related files* view catches. Nothing shares an extension or a companion.
+  ["acme_brief.pdf", "Client briefs", 620_000, "2024-05-02T09:00:00"],
+  ["acme_logo.png", "Moodboard refs", 880_000, "2024-05-03T10:00:00"],
+  ["acme_deck.pdf", "Documents", 2_100_000, "2024-05-04T15:30:00"],
+  ["acme_pitch.mp4", "Renders", 42_000_000, "2024-05-06T11:00:00"],
+
+  // A structure somebody built themselves — two clients, the same two kinds of
+  // work each. This is the shape "Learn from this folder" is meant to read.
+  ["acme_contract.pdf", "Clients/Acme/Contracts", 320_000, "2024-05-07T09:00:00"],
+  ["acme_invoice.pdf", "Clients/Acme/Invoices", 240_000, "2024-05-07T10:00:00"],
+  ["beta_invoice.pdf", "Clients/Beta/Invoices", 280_000, "2024-05-08T09:00:00"],
+  ["beta_brief.docx", "Clients/Beta/Briefs", 96_000, "2024-05-08T10:00:00"],
 ];
+
+/**
+ * Folders the demo starts with that hold nothing. Some are deliberate (`src`,
+ * `assets`), some are husks — the empty-folder review exists to tell them apart.
+ */
+export const MOCK_EMPTY_DIRS = ["Old Renders", "Scratch", "untitled folder", "src", "assets", "Portfolio/2023"];
 
 function seedToFile([name, folder, size, modified, extra]: Seed, index: number): AppFile {
   return {
@@ -140,12 +160,14 @@ export const MOCK_FILES: AppFile[] = SEEDS.map(seedToFile);
 
 /** Every folder the demo "disk" contains, with the files sitting directly in it. */
 export const MOCK_FOLDERS: { name: string; count: number; bytes: number }[] = [
-  ...new Set(SEEDS.map(([, folder]) => folder)),
+  // Top-level names only: `Clients/Acme/Contracts` still appears as `Clients` in
+  // the folder list, the way Explorer shows it, while the tree keeps the nesting.
+  ...new Set(SEEDS.map(([, folder]) => folder.split("/")[0])),
 ]
   .filter((name) => name !== "Desktop")
   .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))
   .map((name) => {
-    const files = MOCK_FILES.filter((f) => f.folder === name);
+    const files = MOCK_FILES.filter((f) => f.folder === name || f.folder.startsWith(`${name}/`));
     return { name, count: files.length, bytes: files.reduce((sum, f) => sum + f.size, 0) };
   });
 

@@ -419,7 +419,36 @@ export interface UndoRecord {
 /* Insights                                                            */
 /* ------------------------------------------------------------------ */
 
-export type InsightKind = "duplicates" | "screenshots" | "large" | "stale" | "mixed" | "similar" | "unstyled" | "installers";
+export type InsightKind =
+  | "duplicates"
+  | "screenshots"
+  | "large"
+  | "stale"
+  | "mixed"
+  | "similar"
+  | "unstyled"
+  | "installers"
+  | "empty-folders"
+  | "scattered"
+  | "naming"
+  | "protection-review"
+  | "template-opportunity";
+
+/** How loud an insight is allowed to be. Never a modal, always a card. */
+export type InsightSeverity = "info" | "suggestion" | "attention";
+
+/** Where an insight's buttons send the user. Every one of them opens a tool. */
+export type InsightTarget = "duplicates" | "arrange" | "styles" | "files" | "empty" | "protect" | "learn" | "rename";
+
+export interface InsightAction {
+  label: string;
+  /** The tool to open — never a mutation. The tool shows a plan first. */
+  tool: InsightTarget;
+  /** Arguments the tool understands, e.g. `{ paths: [...] }` or `{ rule: {...} }`. */
+  params?: Record<string, unknown>;
+  /** The button that fixes things, drawn stronger than the rest. */
+  primary?: boolean;
+}
 
 export interface Insight {
   /** Ids of the files this insight is talking about, so the UI can select them. */
@@ -432,11 +461,24 @@ export interface Insight {
   impact?: string;
   actionLabel: string;
   /** Where the action sends the user. */
-  target: "duplicates" | "arrange" | "styles" | "files";
+  target: InsightTarget;
   rule?: Partial<ArrangeRule>;
   folder?: string;
   preset?: StylePreset;
   count?: number;
+  /** v2.5: how strongly this deserves attention. Defaults to "suggestion". */
+  severity?: InsightSeverity;
+  /** v2.5: the same sentence as `detail`, for the new card layout. */
+  summary?: string;
+  /** v2.5: relative folder paths this insight is about. */
+  affectedFolders?: string[];
+  /** v2.5: buttons. `target`/`actionLabel` stay for older callers. */
+  actions?: InsightAction[];
+  dismissible?: boolean;
+  /** ISO date; the insight stays hidden until then. */
+  snoozeUntil?: string;
+  /** Higher sorts first. */
+  weight?: number;
 }
 
 /* ------------------------------------------------------------------ */

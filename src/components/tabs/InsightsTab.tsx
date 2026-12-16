@@ -1,4 +1,4 @@
-import type { Insight, InsightKind } from "../../lib/organizer/types";
+import type { Insight, InsightAction, InsightKind } from "../../lib/organizer/types";
 import { Icon, type IconName } from "../Icon";
 import { Badge, Empty, Spinner, Stat } from "../ui";
 
@@ -11,6 +11,11 @@ const KIND_ICON: Record<InsightKind, IconName> = {
   similar: "sparkles",
   unstyled: "palette",
   installers: "download",
+  "empty-folders": "folder",
+  scattered: "link",
+  naming: "pencil",
+  "protection-review": "shield",
+  "template-opportunity": "sparkles",
 };
 
 const KIND_TONE: Record<InsightKind, string> = {
@@ -22,6 +27,17 @@ const KIND_TONE: Record<InsightKind, string> = {
   similar: "#5b9dff",
   unstyled: "#ec7b45",
   installers: "#ff7d8c",
+  "empty-folders": "#7dd3fc",
+  scattered: "#a78bfa",
+  naming: "#f2c14e",
+  "protection-review": "#4ade80",
+  "template-opportunity": "#5b9dff",
+};
+
+const SEVERITY_LABEL: Record<string, string> = {
+  attention: "needs a look",
+  suggestion: "suggestion",
+  info: "for information",
 };
 
 export function InsightsTab({
@@ -29,6 +45,8 @@ export function InsightsTab({
   stats,
   onRun,
   onShow,
+  onAction,
+  onDismiss,
   busy,
   planBusy,
 }: {
@@ -37,6 +55,10 @@ export function InsightsTab({
   onRun: (insight: Insight) => void;
   /** Selects the files an insight is about, without running anything. */
   onShow: (insight: Insight) => void;
+  /** v2.5 — a button from `insight.actions`. Opens a tool, never mutates. */
+  onAction?: (insight: Insight, action: InsightAction) => void;
+  /** v2.5 — hide this card (until `snoozeUntil`). */
+  onDismiss?: (insight: Insight) => void;
   busy: boolean;
   planBusy: string | null;
 }) {
@@ -80,7 +102,12 @@ export function InsightsTab({
                   <Icon name={KIND_ICON[insight.kind] ?? "sparkles"} size={15} />
                 </span>
                 <div className="insight-body">
-                  <div className="insight-title">{insight.title}</div>
+                  <div className="insight-title">
+                    {insight.title}
+                    {insight.severity && insight.severity !== "suggestion" ? (
+                      <span className={`insight-sev sev-${insight.severity}`}>{SEVERITY_LABEL[insight.severity]}</span>
+                    ) : null}
+                  </div>
                   <div className="hint">{insight.detail}</div>
                   {insight.impact ? (
                     <span className="impact">
@@ -89,14 +116,39 @@ export function InsightsTab({
                     </span>
                   ) : null}
                   <div className="row wrap" style={{ marginTop: 3, gap: 6 }}>
-                    <button className="btn sm" onClick={() => onRun(insight)} disabled={busy || planBusy === insight.id}>
-                      {planBusy === insight.id ? <Spinner /> : null}
-                      {insight.actionLabel}
-                    </button>
-                    {insight.files && insight.files.length > 0 ? (
+                    {insight.actions && insight.actions.length > 0 ? (
+                      insight.actions.map((action, index) => (
+                        <button
+                          key={`${action.label}-${index}`}
+                          className={`btn sm${action.primary || index === 0 ? "" : " ghost"}`}
+                          onClick={() => (onAction ? onAction(insight, action) : onRun(insight))}
+                          disabled={busy || planBusy === insight.id}
+                          title="Opens this tool with a plan you review before anything moves"
+                        >
+                          {planBusy === insight.id && index === 0 ? <Spinner /> : null}
+                          {action.label}
+                        </button>
+                      ))
+                    ) : (
+                      <button className="btn sm" onClick={() => onRun(insight)} disabled={busy || planBusy === insight.id}>
+                        {planBusy === insight.id ? <Spinner /> : null}
+                        {insight.actionLabel}
+                      </button>
+                    )}
+                    {insight.files && insight.files.length > 0 && !insight.actions?.some((action) => action.tool === "files") ? (
                       <button className="btn sm ghost" onClick={() => onShow(insight)} title="Select these files in the list on the left">
                         <Icon name="search" size={11} />
                         Show {insight.count ?? insight.files.length} file{(insight.count ?? insight.files.length) === 1 ? "" : "s"}
+                      </button>
+                    ) : null}
+                    {insight.dismissible && onDismiss ? (
+                      <button
+                        className="btn sm ghost insight-snooze"
+                        onClick={() => onDismiss(insight)}
+                        title="Hide this suggestion for a while"
+                      >
+                        <Icon name="close" size={11} />
+                        Not now
                       </button>
                     ) : null}
                   </div>

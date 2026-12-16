@@ -4,7 +4,7 @@ import { BrandMark } from "./BrandMark";
 import { Icon, type IconName } from "./Icon";
 import { Kbd, Spinner } from "./ui";
 
-export type TabId = "arrange" | "duplicates" | "rename" | "folders" | "insights" | "log";
+export type TabId = "arrange" | "duplicates" | "rename" | "folders" | "insights" | "log" | "settings";
 
 export const TABS: { id: TabId; label: string; icon: IconName }[] = [
   { id: "arrange", label: "Arrange", icon: "sort" },
@@ -13,6 +13,7 @@ export const TABS: { id: TabId; label: string; icon: IconName }[] = [
   { id: "folders", label: "Styles", icon: "folder" },
   { id: "insights", label: "Insights", icon: "sparkles" },
   { id: "log", label: "History", icon: "history" },
+  { id: "settings", label: "Settings", icon: "sliders" },
 ];
 
 export const THEMES: { id: string; label: string; chip: string }[] = [
