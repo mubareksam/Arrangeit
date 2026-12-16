@@ -183,6 +183,8 @@ export interface HousePlan {
 export interface HouseOptions {
   /** The scan did not look inside the folders, so only names are known. */
   shallow?: boolean;
+  /** v2.5 — the user protected this folder; it stays where it is. */
+  isProtected?: (rel: string) => string | null;
   /** The root *is* the house (someone opened it) — describe it, do not fold it. */
   inside?: boolean;
 }
@@ -239,6 +241,11 @@ export function buildHousePlan(
     if (existingHouse && node.rel === existingHouse.rel) continue;
     if (isProtectedDirName(node.name) || protectedSegment(node.rel)) {
       stays.push({ rel: node.rel, reason: "a system or tool folder" });
+      continue;
+    }
+    const protection = options.isProtected?.(node.rel) ?? null;
+    if (protection) {
+      stays.push({ rel: node.rel, reason: protection });
       continue;
     }
     units.push(node);

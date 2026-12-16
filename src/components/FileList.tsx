@@ -35,12 +35,19 @@ export function FileList({
   onFocusFile,
   folders,
   onOpenFolder,
+  onProtect,
+  onUnprotect,
+  isProtected,
   canUp,
   onUp,
 }: {
   files: AppFile[];
   folders: FolderRow[];
   onOpenFolder: (path: string) => void;
+  /** v2.5 — protect this folder from arranging, straight from the row. */
+  onProtect?: (path: string) => void;
+  onUnprotect?: (path: string) => void;
+  isProtected?: (path: string) => boolean;
   canUp: boolean;
   onUp: () => void;
   selected: Set<string>;
@@ -282,6 +289,34 @@ export function FileList({
                           ) : null}
                         </span>
                       </span>
+                      {onProtect || onUnprotect ? (
+                        <span
+                          className={`foldershield${isProtected?.(folder.path) ? " on" : ""}`}
+                          role="button"
+                          tabIndex={0}
+                          aria-pressed={Boolean(isProtected?.(folder.path))}
+                          title={
+                            isProtected?.(folder.path)
+                              ? "Protected from arranging — click to remove the protection"
+                              : "Protect from arranging"
+                          }
+                          onClick={(event) => {
+                            event.preventDefault();
+                            event.stopPropagation();
+                            if (isProtected?.(folder.path)) onUnprotect?.(folder.path);
+                            else onProtect?.(folder.path);
+                          }}
+                          onKeyDown={(event) => {
+                            if (event.key !== "Enter" && event.key !== " ") return;
+                            event.preventDefault();
+                            event.stopPropagation();
+                            if (isProtected?.(folder.path)) onUnprotect?.(folder.path);
+                            else onProtect?.(folder.path);
+                          }}
+                        >
+                          <Icon name="shield" size={12} />
+                        </span>
+                      ) : null}
                       <span className="folderopen">
                         Open <Icon name="arrowRight" size={10} />
                       </span>

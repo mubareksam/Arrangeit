@@ -34,11 +34,26 @@ import {
   type DuplicateFilter,
   type KeeperStrategy,
 } from "./lib/organizer/engine";
-import { DEMO_FOLDER_STYLES, DEMO_LOG, DEMO_ROOT, MOCK_FILES, MOCK_FOLDERS } from "./lib/organizer/mockData";
+import { DEMO_FOLDER_STYLES, DEMO_LOG, DEMO_ROOT, MOCK_EMPTY_DIRS, MOCK_FILES, MOCK_FOLDERS } from "./lib/organizer/mockData";
 import { recordHabits } from "./lib/organizer/memory";
 import { buildTree, childFolders, parentOf, topSegmentOf } from "./lib/organizer/tree";
 import { emptiedFolders, planFolderMoves, runnableFolderMoves, type FolderStrategy } from "./lib/organizer/folders";
-import { buildHousePlan, houseCreatedFolders, HOUSE_NAME } from "./lib/organizer/house";
+import { buildHousePlan, houseCreatedFolders, housePathFor, HOUSE_NAME } from "./lib/organizer/house";
+import { classifyEmptyFolders } from "./lib/organizer/empty";
+import { detectProjects, scatteredProjects } from "./lib/organizer/projects";
+import { findProtection, protectionLabel } from "./lib/organizer/protections";
+import {
+  exportAll,
+  importAll,
+  readSettings,
+  resetLearned,
+  writeSettings,
+  type Settings,
+} from "./lib/organizer/settings";
+import { applyTemplate, describeTemplate, learnTemplate, type StructureTemplate } from "./lib/organizer/templates";
+import { SettingsTab } from "./components/tabs/SettingsTab";
+import { EmptyReview } from "./components/EmptyReview";
+import { TemplatePreview, type TemplatePlanView } from "./components/TemplatePreview";
 import {
   applyFolderStyle,
   commitRename,
@@ -60,6 +75,7 @@ import {
   revertFiles,
   saveTextFile,
   restoreDeleted,
+  restoreFolders,
   scanFolder,
   type FolderEntry,
   type ScanProgress,
@@ -67,11 +83,13 @@ import {
 } from "./lib/organizer/bridge";
 import type {
   AppFile,
+  ArrangeItem,
   ArrangeRule,
   DuplicateGroup,
   FolderRenameRow,
   FolderStyle,
   Insight,
+  InsightAction,
   LogEntry,
   LogKind,
   RenameOptions,
@@ -137,6 +155,12 @@ interface Task {
   cancellable: boolean;
 }
 
+/** Every ancestor of a planned folder, including itself. */
+function folderParents(folder: string): string[] {
+  const parts = folder.replace(/\\/g, "/").split("/").filter(Boolean);
+  return parts.map((_, index) => parts.slice(0, index + 1).join("/"));
+}
+
 export default function App() {
   const tauri = useMemo(() => isTauri(), []);
 
@@ -171,8 +195,12 @@ export default function App() {
   // The demo's files live in subfolders, so it opens with them read. The desktop
   // app stays flat first: a huge Downloads scan must be instant.
   const [recursive, setRecursive] = useState(() => !isTauri());
-  /** Every directory under the root, from the last scan. */
-  const [dirs, setDirs] = useState<string[]>([]);
+  /**
+   * Every directory under the root, from the last scan. The demo starts with the
+   * folders its disk holds — including the empty ones — so the empty-folder
+   * review has something to review before the first scan.
+   */
+  const [dirs, setDirs] = useState<string[]>(() => (isTauri() ? [] : MOCK_EMPTY_DIRS));
   const [scanProgress, setScanProgress] = useState<ScanProgress | null>(null);
   const [folderStrategy, setFolderStrategyState] = useState<FolderStrategy>(() => {
     try {
@@ -237,6 +265,11 @@ export default function App() {
   const [renameMode, setRenameMode] = useState<RenameMode>("files");
   const [autoPreview, setAutoPreview] = useState<boolean>(() => loadPreference<string>("arrangeit.autoPreview", "off") === "on");
   const [aboutOpen, setAboutOpen] = useState(false);
+  /** v2.5 — one page of settings for protection, learning, insights and empties. */
+  const [settings, setSettings] = useState<Settings>(() => readSettings());
+  const settingsRef = useRef<Settings>(settings);
+  const [emptyReviewOpen, setEmptyReviewOpen] = useState(false);
+  const [settingsNotice, setSettingsNotice] = useState<string | null>(null);
   const [activeFolder, setActiveFolder] = useState<string>(() =>
     tauri ? "" : `${DEMO_ROOT}\\${MOCK_FOLDERS[0]?.name ?? ""}`,
   );
@@ -332,6 +365,95 @@ export default function App() {
     setActions((prev) => [...prev, stamped].slice(-100));
     return stamped.id;
   }, []);
+
+  /* ---- v2.5: settings, protection, learning ----------------------- */
+
+  const applySettings = useCallback((next: Settings) => {
+    const written = writeSettings(next);
+    settingsRef.current = written;
+    setSettings(written);
+  }, []);
+
+  const userProtections = useMemo(
+    () => settings.protection.entries.filter((entry) => entry.source === "user"),
+    [settings.protection.entries],
+  );
+
+  /** Absolute path for a folder relative to the current root. */
+  const absoluteOf = useCallback(
+    (rel: string) => {
+      const base = root.replace(/[\\/]+$/, "");
+      const clean = rel.replace(/^[\\/]+|[\\/]+$/g, "").replace(/\//g, "\\");
+      return base ? `${base}\\${clean}` : clean;
+    },
+    [root],
+  );
+
+  /** The user's own protection covering this folder, if any. */
+  const protectedEntryFor = useCallback(
+    (rel: string) =>
+      findProtection(absoluteOf(rel), userProtections, settings.protection.inheritByDefault),
+    [absoluteOf, settings.protection.inheritByDefault, userProtections],
+  );
+
+  const isFolderProtected = useCallback(
+    (path: string) => {
+      const entry = findProtection(path, userProtections, settings.protection.inheritByDefault);
+      return Boolean(entry && entry.source === "user");
+    },
+    [settings.protection.inheritByDefault, userProtections],
+  );
+
+  /** The sentence a protected folder carries into the plan. */
+  const protectionReasonFor = useCallback(
+    (rel: string) => {
+      const entry = protectedEntryFor(rel);
+      if (!entry) return null;
+      return entry.reason?.trim() || `${protectionLabel(entry, root)} is protected from arranging`;
+    },
+    [protectedEntryFor, root],
+  );
+
+  const protectFolder = useCallback(
+    (path: string, reason?: string) => {
+      const current = settingsRef.current;
+      const existing = current.protection.entries.filter(
+        (entry) => entry.path.toLowerCase() !== path.toLowerCase(),
+      );
+      const entry = {
+        id: `prot-${Date.now().toString(36)}`,
+        path,
+        reason: reason?.trim() || undefined,
+        createdAt: new Date().toISOString(),
+        source: "user" as const,
+      };
+      applySettings({ ...current, protection: { ...current.protection, entries: [...existing, entry] } });
+      showToast(`Protected ${baseName(path)} — ArrangeIt will leave it alone`);
+    },
+    [applySettings, showToast],
+  );
+
+  const unprotectFolder = useCallback(
+    (path: string) => {
+      const current = settingsRef.current;
+      const entries = current.protection.entries.filter(
+        (entry) => entry.source === "system" || entry.path.toLowerCase() !== path.toLowerCase(),
+      );
+      applySettings({ ...current, protection: { ...current.protection, entries } });
+      showToast(`${baseName(path)} can be arranged again`);
+    },
+    [applySettings, showToast],
+  );
+
+  /** Learns the shape of folder paths the user built, and offers it later. */
+  const rememberTemplate = useCallback((paths: string[], name?: string) => {
+    const template = learnTemplate(paths, name ? { name } : {});
+    if (!template) return null;
+    const current = settingsRef.current;
+    const templates = [template, ...current.templates.filter((item) => item.id !== template.id)].slice(0, 12);
+    applySettings({ ...current, templates });
+    return template;
+  }, [applySettings]);
 
   /** Anything a plain file revert cannot express (styles, the Recycle Bin). */
   const reverters = useRef(new Map<string, () => Promise<{ ok: boolean; detail: string }>>());
@@ -575,8 +697,9 @@ export default function App() {
       buildHousePlan(files, root, tree, {
         shallow: files.length === 0,
         inside: houseDepth === 1,
+        isProtected: protectionReasonFor,
       }),
-    [files, houseDepth, root, tree],
+    [files, houseDepth, protectionReasonFor, root, tree],
   );
 
   const plan = useMemo(
@@ -590,8 +713,12 @@ export default function App() {
         // Once the house stands, a file run files *into* it instead of opening
         // a new pile at the top.
         house: housePlan.houseExists ? housePlan.rootRel : undefined,
+        // v2.5 — the user's protections, and folders a template may force.
+        protections: settings.protection.entries,
+        inheritProtections: settings.protection.inheritByDefault,
+        forceFolders: settings.house.forceFolders,
       }),
-    [housePlan.houseExists, housePlan.rootRel, scopedFiles, rule, root, tree],
+    [housePlan.houseExists, housePlan.rootRel, scopedFiles, rule, root, settings, tree],
   );
   const items = plan.items;
   const summary = useMemo(() => summarizeArrange(items), [items]);
@@ -610,8 +737,13 @@ export default function App() {
     const existing = new Set(
       [...tree.nodes.values()].filter((node) => node.depth === 1).map((node) => node.name.toLowerCase()),
     );
-    return planFolderMoves(scopedFiles, root, tree, { strategy: folderStrategy, destinations, existing });
-  }, [folderStrategy, plan, root, scopedFiles, tree]);
+    return planFolderMoves(scopedFiles, root, tree, {
+      strategy: folderStrategy,
+      destinations,
+      existing,
+      isProtected: protectionReasonFor,
+    });
+  }, [folderStrategy, plan, protectionReasonFor, root, scopedFiles, tree]);
   const folderMoves = folderPlan.moves;
   const runnableFolders = useMemo(() => runnableFolderMoves(folderPlan), [folderPlan]);
 
@@ -713,16 +845,48 @@ export default function App() {
   const totalBytes = useMemo(() => files.reduce((sum, f) => sum + f.size, 0), [files]);
   const styledFolderNames = useMemo(() => new Set([...appliedStyles].map((path) => baseName(path))), [appliedStyles]);
 
-  const insights: Insight[] = useMemo(
+  /* ---- v2.5: empty folders and related files ---------------------- */
+
+  const emptyReport = useMemo(
     () =>
-      buildInsights(
-        files,
-        allFolders.map((f) => ({ name: f.name, files: f.files, bytes: f.bytes })),
-        duplicateGroups,
-        styledFolderNames,
-      ),
-    [allFolders, duplicateGroups, files, styledFolderNames],
+      classifyEmptyFolders(tree, {
+        keep: settings.empty.keep,
+        scaffoldNames: settings.empty.ignorePatterns,
+        // A protected folder is not ours to question.
+        skip: (rel) => Boolean(protectedEntryFor(rel)),
+      }),
+    [protectedEntryFor, settings.empty.ignorePatterns, settings.empty.keep, tree],
   );
+
+  const projects = useMemo(() => detectProjects(files, root, { companions: "exclude" }), [files, root]);
+  /** Scattered clusters — the ones the insight and the Arrange preview share. */
+  const scattered = useMemo(() => scatteredProjects(projects), [projects]);
+
+  const insights: Insight[] = useMemo(() => {
+    const built = buildInsights(
+      files,
+      allFolders.map((f) => ({ name: f.name, files: f.files, bytes: f.bytes })),
+      duplicateGroups,
+      styledFolderNames,
+      {
+        empties: emptyReport,
+        projects,
+        protections: userProtections,
+        templates: settings.templates
+          .filter((template) => template.source === "learned")
+          .map((template) => ({ name: template.name, confidence: template.confidence, levels: template.levels })),
+        templateThreshold: settings.learning.templateThreshold,
+      },
+    );
+    const now = Date.now();
+    return built.filter((insight) => {
+      if (settings.insights.disabled.includes(insight.kind)) return false;
+      const hiddenUntil = settings.insights.dismissed[insight.id];
+      if (!hiddenUntil) return true;
+      const until = Date.parse(hiddenUntil);
+      return !Number.isFinite(until) || until < now;
+    });
+  }, [allFolders, duplicateGroups, emptyReport, files, projects, settings, styledFolderNames, userProtections]);
 
   // Default style entries for every discovered folder.
   useEffect(() => {
@@ -829,6 +993,21 @@ export default function App() {
         );
         if (learned > 0) pushLog("arrange", `Remembered ${learned} placements`, "Smart will prefer these folders next time");
 
+        // v2.5 — the shapes a person confirms are the shapes they like. This
+        // only writes down what happened; it never decides anything on its own.
+        if (settingsRef.current.learning.templates) {
+          const shapes = rememberTemplate([
+            ...new Set(items.filter((item) => item.status === "ok").map((item) => item.targetFolder)),
+          ]);
+          if (shapes && shapes.confidence >= 0.5) {
+            pushLog(
+              "arrange",
+              `Learned a structure: ${describeTemplate(shapes)}`,
+              `${Math.round(shapes.confidence * 100)}% of ${shapes.sampleCount} destinations · see Settings → Learning`,
+            );
+          }
+        }
+
         // Folders that this run emptied are husks: the files have a new home and
         // an empty `sfx typo` next to `Audio` is exactly the clutter we are here
         // to remove. Merged duplicates go too. Both only ever touch empty
@@ -869,7 +1048,7 @@ export default function App() {
     } finally {
       endTask(task);
     }
-  }, [beginTask, endTask, files, items, plan, plan.prunable, pushLog, pushUndo, root, rule.action, rule.cleanupEmptied, rule.dryRun, rule.mode, scanInto, showToast, summary.length]);
+  }, [beginTask, endTask, files, items, plan, plan.prunable, pushLog, pushUndo, rememberTemplate, root, rule.action, rule.cleanupEmptied, rule.dryRun, rule.mode, scanInto, showToast, summary.length]);
 
   const togglePending = useCallback((fileId: string) => {
     setPending((prev) => {
@@ -1449,6 +1628,306 @@ export default function App() {
     [allFolders, applyPresetToStyle, applyStyleTo, handleAutoStyle, pushLog, root, runDuplicateScan, scanned, showInsightFiles, showToast],
   );
 
+  /* ---------------- v2.5: empties, templates, insights ---------------- */
+
+  /** "Keep" — the folder is deliberate; stop suggesting it. */
+  const keepEmptyFolders = useCallback(
+    (rels: string[]) => {
+      if (rels.length === 0) return;
+      const current = settingsRef.current;
+      const keep = [...new Set([...current.empty.keep, ...rels])];
+      applySettings({ ...current, empty: { ...current.empty, keep } });
+      pushLog("style", `Kept ${rels.length} empty folder${rels.length === 1 ? "" : "s"}`, rels.join(", "));
+      showToast(`${rels.length} folder${rels.length === 1 ? "" : "s"} kept — they will not be suggested again`);
+    },
+    [applySettings, pushLog, showToast],
+  );
+
+  /** "Remove" — one plan, one History row, Recycle Bin on Windows. */
+  const removeEmptyFolders = useCallback(
+    async (rels: string[]) => {
+      if (rels.length === 0 || !root) return;
+      const task = beginTask(`Removing ${rels.length} empty folder${rels.length === 1 ? "" : "s"}`);
+      try {
+        const outcome = await pruneEmptyFolders(root, rels);
+        if (outcome.removed.length > 0) {
+          const undoId = pushUndo({
+            id: uid("undo"),
+            kind: "arrange",
+            label: `Removed ${outcome.removed.length} empty folder${outcome.removed.length === 1 ? "" : "s"}`,
+            entries: outcome.removed.map((rel) => `${rel}  →  Recycle Bin`),
+            reversible: !tauri,
+            note: tauri ? "The folders are in the Recycle Bin — Windows restores them from there." : undefined,
+          });
+          if (undoId && !tauri) {
+            reverters.current.set(undoId, async () => {
+              const back = await restoreFolders(root, outcome.removed);
+              // The folder list is what the tree is drawn from, so it has to be
+              // re-read — an undo that restores the disk but not the view is not
+              // an undo.
+              await scanInto(root, true);
+              return { ok: back.restored.length > 0, detail: `Restored ${back.restored.length} folder${back.restored.length === 1 ? "" : "s"}` };
+            });
+          }
+          pushLog("arrange", `Removed ${outcome.removed.length} empty folder${outcome.removed.length === 1 ? "" : "s"}`, outcome.removed.join(", "), undoId);
+          showToast(
+            tauri
+              ? `${outcome.removed.length} folder${outcome.removed.length === 1 ? "" : "s"} in the Recycle Bin`
+              : `${outcome.removed.length} folder${outcome.removed.length === 1 ? "" : "s"} removed — Ctrl+Z to undo`,
+          );
+        }
+        if (outcome.kept.length > 0) {
+          pushLog("style", `${outcome.kept.length} folder${outcome.kept.length === 1 ? "" : "s"} were not empty after all`, outcome.kept.join(", "));
+        }
+        await scanInto(root, true);
+      } catch (error) {
+        pushLog("error", "Empty folders were not removed", String(error));
+        showToast("Could not remove those folders", "error");
+      } finally {
+        endTask(task);
+      }
+    },
+    [beginTask, endTask, pushLog, pushUndo, root, scanInto, showToast, tauri],
+  );
+
+  /** "Learn from this folder" — read the shape that is already here. */
+  const learnFromThisFolder = useCallback(() => {
+    if (!root) {
+      showToast("Choose a folder first", "error");
+      return;
+    }
+    const all = [...tree.nodes.values()].map((node) => node.rel).filter(Boolean);
+    // A shape lives in the nesting. Flat folder names are a list, not a template,
+    // and the house's own root/areas are our structure — never learned back.
+    let paths = all.filter((path) => path.includes("/"));
+    if (housePlan.houseExists) {
+      const rootRel = housePlan.rootRel.toLowerCase();
+      const areas = new Set(housePlan.areas.map((area) => area.name.toLowerCase()));
+      paths = paths
+        .map((path) => path.split("/"))
+        .filter((parts) => parts[0].toLowerCase() === rootRel)
+        .map((parts) => (areas.has((parts[1] ?? "").toLowerCase()) ? parts.slice(2) : parts.slice(1)))
+        .filter((parts) => parts.length > 0)
+        .map((parts) => parts.join("/"));
+    }
+    if (paths.length < 4) paths = all;
+    if (paths.length < 3) {
+      showToast("Not enough folders here to learn a structure yet", "error");
+      return;
+    }
+    const learned = rememberTemplate(paths, baseName(root) || "This folder");
+    if (!learned) {
+      // Honest refusal, with the reason: a flat folder has no shape to read.
+      setSettingsNotice(
+        `No structure to learn here — these ${paths.length} folders sit on one level. Learn from a folder that is already nested, or build the house first and learn from that.`,
+      );
+      showToast("These folders are all on one level — nothing to learn yet", "error");
+      return;
+    }
+    pushLog(
+      "arrange",
+      `Learned ${describeTemplate(learned)}`,
+      `${Math.round(learned.confidence * 100)}% of ${learned.sampleCount} folders · offered, never applied`,
+    );
+    setSettingsNotice(
+      `Learned “${learned.name}” — ${describeTemplate(learned)} · ${Math.round(learned.confidence * 100)} % of ${learned.sampleCount} folders.`,
+    );
+    showToast(`Structure learned — ${Math.round(learned.confidence * 100)}% match`);
+  }, [housePlan.areas, housePlan.houseExists, housePlan.rootRel, pushLog, rememberTemplate, root, showToast, tree]);
+
+  const [templatePlan, setTemplatePlan] = useState<TemplatePlanView | null>(null);
+  /** The moves behind the preview, kept so apply and preview cannot drift. */
+  const templateItems = useRef<ArrangeItem[] | null>(null);
+
+  /** Builds the preview for a learned template — no disk access, nothing moved. */
+  const previewTemplate = useCallback(
+    (template: StructureTemplate) => {
+      const applied = applyTemplate(files, template);
+      const houseRoot = housePlan.houseExists ? housePlan.rootRel : undefined;
+      const items: ArrangeItem[] = [];
+      const created = new Map<string, number>();
+      const path = (folder: string) => (houseRoot ? housePathFor(folder, houseRoot) : folder);
+
+      for (const [id, folder] of applied.folders) {
+        const file = files.find((entry) => entry.id === id);
+        if (!file) continue;
+        const targetFolder = path(folder);
+        const targetPath = `${root}\\${targetFolder.replace(/\//g, "\\")}\\${file.name}`;
+        if (targetPath.toLowerCase() === file.path.toLowerCase()) continue;
+        items.push({ file, targetFolder, targetPath, status: "ok" });
+        for (const parent of folderParents(targetFolder)) {
+          created.set(parent, (created.get(parent) ?? 0) + 1);
+        }
+      }
+
+      const create = [...created.entries()]
+        .filter(([folder]) => !tree.nodes.has(folder.toLowerCase()))
+        .map(([folder, count]) => ({ folder, files: count }))
+        .sort((a, b) => a.folder.localeCompare(b.folder));
+
+      const wanted = template.levels.length > 0 ? [describeTemplate(template).split(" → ").join("/")] : [];
+      const skipped = wanted
+        .filter((folder) => !create.some((entry) => entry.folder.toLowerCase().endsWith(folder.toLowerCase())))
+        .map((folder) => ({ folder, reason: "nothing lands in it or below it" }));
+
+      setTemplatePlan({
+        template,
+        create,
+        skipped,
+        moves: items.length,
+        unmatched: files.length - applied.folders.size,
+        houseRoot,
+      });
+      // Kept for the apply step, so the preview and the action never disagree.
+      templateItems.current = items;
+    },
+    [files, housePlan.houseExists, housePlan.rootRel, root, tree],
+  );
+
+  const applyTemplatePlan = useCallback(async () => {
+    const items = templateItems.current;
+    if (!items || items.length === 0) return;
+    const task = beginTask("Applying learned template");
+    try {
+      const outcome = await executeArrange(items, "move", rule.dryRun, root);
+      const undoId = pushUndo(outcome.undo);
+      if (outcome.undo) rollbacks.current.set(outcome.undo.id, () => setFiles(files));
+      pushLog(
+        "arrange",
+        `${rule.dryRun ? "Dry run: " : ""}${outcome.performed} files → learned template`,
+        items.map((item) => `${item.file.name} → ${item.targetFolder}`).join(", "),
+        undoId,
+      );
+      if (!rule.dryRun) {
+        setFiles((prev) =>
+          prev.map((file) => {
+            const plan = items.find((item) => item.file.id === file.id);
+            return plan ? { ...file, folder: plan.targetFolder, path: plan.targetPath } : file;
+          }),
+        );
+        await scanInto(root, true);
+        showToast(`Moved ${outcome.performed} files — Ctrl+Z to undo`);
+      } else {
+        showToast(`Dry run — ${items.length} files would move`);
+      }
+      setTemplatePlan(null);
+    } catch (error) {
+      pushLog("error", "Template could not be applied", String(error));
+      showToast("Template failed — see History", "error");
+    } finally {
+      endTask(task);
+    }
+  }, [beginTask, endTask, files, pushLog, pushUndo, root, rule.dryRun, scanInto, showToast]);
+
+  const removeTemplate = useCallback(
+    (id: string) => {
+      const current = settingsRef.current;
+      applySettings({ ...current, templates: current.templates.filter((template) => template.id !== id) });
+      showToast("Template forgotten");
+    },
+    [applySettings, showToast],
+  );
+
+  const dismissInsight = useCallback(
+    (insight: Insight) => {
+      const current = settingsRef.current;
+      const until = new Date(Date.now() + 14 * 86_400_000).toISOString();
+      applySettings({
+        ...current,
+        insights: { ...current.insights, dismissed: { ...current.insights.dismissed, [insight.id]: until } },
+      });
+      showToast("Hidden for two weeks — Settings → Insights brings it back");
+    },
+    [applySettings, showToast],
+  );
+
+  /** A button on an insight opens a tool. It never moves anything by itself. */
+  const handleInsightAction = useCallback(
+    (insight: Insight, action: InsightAction) => {
+      const params = action.params ?? {};
+      switch (action.tool) {
+        case "empty":
+          if (Array.isArray(params.keep) && params.keep.length > 0) {
+            keepEmptyFolders(params.keep as string[]);
+            return;
+          }
+          setEmptyReviewOpen(true);
+          return;
+        case "protect":
+          setTab("settings");
+          setSettingsNotice("Protections live here — remove one and ArrangeIt can arrange that folder again.");
+          return;
+        case "learn": {
+          const template = settings.templates.find((item) => item.name === params.name) ?? settings.templates[0];
+          if (template) previewTemplate(template);
+          else setTab("settings");
+          return;
+        }
+        case "files":
+          if (Array.isArray(params.ids)) {
+            const ids = params.ids as string[];
+            setSelection(new Set(ids));
+            setActiveId(ids[0] ?? null);
+            showToast(`${ids.length} file${ids.length === 1 ? "" : "s"} selected`);
+            return;
+          }
+          showInsightFiles(insight);
+          return;
+        case "rename":
+          if (Array.isArray(params.ids)) setSelection(new Set(params.ids as string[]));
+          setTab("rename");
+          return;
+        case "duplicates":
+          setTab("duplicates");
+          return;
+        case "styles":
+          setTab("folders");
+          return;
+        case "arrange":
+        default:
+          if (Array.isArray(params.ids)) setSelection(new Set(params.ids as string[]));
+          if (insight.rule) setRule((prev) => ({ ...prev, ...insight.rule, dryRun: true }));
+          setTab("arrange");
+          showToast("Plan ready — review it, then run it");
+          return;
+      }
+    },
+    [keepEmptyFolders, previewTemplate, setRule, settings.templates, showInsightFiles, showToast],
+  );
+
+  const exportLearned = useCallback(async () => {
+    const json = exportAll(settingsRef.current);
+    const saved = await saveTextFile(`arrangeit-learned-${new Date().toISOString().slice(0, 10)}.json`, json);
+    if (saved) showToast("Learned data exported");
+  }, [showToast]);
+
+  const importLearned = useCallback(
+    (json: string) => {
+      const result = importAll(json);
+      if (!result.ok) {
+        showToast(result.error ?? "That file is not an ArrangeIt export", "error");
+        return;
+      }
+      const next = readSettings();
+      settingsRef.current = next;
+      setSettings(next);
+      const message = `Imported · ${next.protection.entries.length} protections, ${next.templates.length} templates, ${next.empty.keep.length} kept folders`;
+      setSettingsNotice(message);
+      showToast("Learned data imported");
+      pushLog("style", "Imported learned data", message);
+    },
+    [pushLog, showToast],
+  );
+
+  const resetLearning = useCallback(
+    (dropProtections: boolean) => {
+      const next = resetLearned(settingsRef.current, dropProtections);
+      applySettings(next);
+      showToast(dropProtections ? "Everything reset" : "Habits and templates forgotten");
+    },
+    [applySettings, showToast],
+  );
+
   /* ---------------- command palette ---------------- */
 
   const commands: Command[] = useMemo(() => {
@@ -1663,7 +2142,7 @@ export default function App() {
         // Smart audition: arrow through the folder without touching the mouse.
         event.preventDefault();
         stepActive(event.key === "ArrowDown" ? 1 : -1);
-      } else if (event.key >= "1" && event.key <= "6") {
+      } else if (event.key >= "1" && event.key <= String(TABS.length)) {
         setTab(TABS[Number(event.key) - 1].id);
       } else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "z") {
         event.preventDefault();
@@ -1741,6 +2220,9 @@ export default function App() {
             onPick={() => void chooseFolder()}
             folders={childFolderRows}
             onOpenFolder={(path) => void openFolder(path)}
+            onProtect={(path) => protectFolder(path)}
+            onUnprotect={(path) => unprotectFolder(path)}
+            isProtected={isFolderProtected}
             canUp={canGoUp}
             onUp={() => void openFolder(parentPath)}
             onRecursiveChange={(value) => {
@@ -1776,6 +2258,13 @@ export default function App() {
             onOrganiseFolders={() => void handleOrganiseFolders()}
             lastRun={lastRun}
             onUndo={() => void handleUndo()}
+            relatedGroups={scattered}
+            onShowRelated={(cluster) => {
+              const ids = cluster.files.map((file) => file.id);
+              setSelection(new Set(ids));
+              setActiveId(ids[0] ?? null);
+              showToast(`“${cluster.label}” — ${ids.length} files selected`);
+            }}
           />
         ) : null}
 
@@ -1899,6 +2388,8 @@ export default function App() {
             }}
             onRun={(insight) => void handleInsight(insight)}
             onShow={showInsightFiles}
+            onAction={handleInsightAction}
+            onDismiss={dismissInsight}
             busy={busy || hashing}
             planBusy={planBusy}
           />
@@ -1914,6 +2405,23 @@ export default function App() {
               setActions((prev) => prev.filter((action) => !action.undone));
             }}
             onUndoLast={() => void handleUndo()}
+          />
+        ) : null}
+
+        {tab === "settings" ? (
+          <SettingsTab
+            settings={settings}
+            onChange={applySettings}
+            root={root}
+            emptyJunk={emptyReport.junk.length}
+            onOpenEmptyReview={() => setEmptyReviewOpen(true)}
+            onLearnFromFolder={learnFromThisFolder}
+            onUseTemplate={previewTemplate}
+            onRemoveTemplate={removeTemplate}
+            onExport={() => void exportLearned()}
+            onImport={importLearned}
+            onReset={resetLearning}
+            notice={settingsNotice}
           />
         ) : null}
 
@@ -1974,6 +2482,23 @@ export default function App() {
           </button>
         </div>
       ) : null}
+
+      <EmptyReview
+        open={emptyReviewOpen}
+        root={root}
+        folders={emptyReport.junk}
+        busy={busy}
+        onClose={() => setEmptyReviewOpen(false)}
+        onKeep={keepEmptyFolders}
+        onRemove={(rels) => void removeEmptyFolders(rels)}
+      />
+
+      <TemplatePreview
+        plan={templatePlan}
+        busy={busy}
+        onApply={() => void applyTemplatePlan()}
+        onClose={() => setTemplatePlan(null)}
+      />
 
       <AboutDialog open={aboutOpen} onClose={() => setAboutOpen(false)} />
       <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} commands={commands} />

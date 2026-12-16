@@ -294,6 +294,11 @@ export interface FolderPlanOptions {
   destinations: Set<string>;
   /** Lower-cased names of the folders that already exist at the top level. */
   existing: Set<string>;
+  /**
+   * v2.5 — the user's own protections. Returns the reason a top-level folder
+   * must not be moved (itself or its contents), or null.
+   */
+  isProtected?: (rel: string) => string | null;
 }
 
 /**
@@ -351,7 +356,14 @@ export function planFolderMoves(
 ): FolderPlan {
   if (options.strategy === "off") return { moves: [], groups: [] };
 
-  const candidates = folderCandidates(files, root, tree, options.destinations);
+  const found = folderCandidates(files, root, tree, options.destinations);
+  const candidates: FolderCandidate[] = [];
+  const protectedCandidates: { candidate: FolderCandidate; reason: string }[] = [];
+  for (const candidate of found) {
+    const reason = options.isProtected?.(candidate.rel) ?? null;
+    if (reason) protectedCandidates.push({ candidate, reason });
+    else candidates.push(candidate);
+  }
 
   // A category container that already exists, whatever it is called: photos
   // belong in `Camera Roll` if that is the name the person chose.
@@ -391,6 +403,7 @@ export function planFolderMoves(
   }
   const intents: Intent[] = [];
   const moves: FolderMove[] = [];
+  for (const entry of protectedCandidates) moves.push(skip(entry.candidate, entry.reason));
 
   for (const candidate of candidates) {
     if (candidate.destination) {

@@ -40,9 +40,25 @@ export type IconName =
   | "command"
   | "scan"
   | "layers"
-  | "link";
+  | "link"
+  | "shield"
+  | "tag"
+  | "eye";
 
 const S: Record<IconName, ReactNode> = {
+  shield: <path d="M12 3l7 3v5.2c0 4.3-2.9 7.6-7 9-4.1-1.4-7-4.7-7-9V6z" />,
+  eye: (
+    <>
+      <path d="M2.5 12S6 5.8 12 5.8 21.5 12 21.5 12 18 18.2 12 18.2 2.5 12 2.5 12z" />
+      <circle cx="12" cy="12" r="3.1" />
+    </>
+  ),
+  tag: (
+    <>
+      <path d="M3 12.4V5a2 2 0 012-2h7.4a2 2 0 011.4.6l7 7a2 2 0 010 2.8l-5.4 5.4a2 2 0 01-2.8 0l-7-7A2 2 0 013 12.4z" />
+      <circle cx="7.6" cy="7.6" r="1.3" />
+    </>
+  ),
   link: (
     <>
       <path d="M10 13a4 4 0 006 .5l2-2a4 4 0 00-5.7-5.7l-1.1 1.1" />

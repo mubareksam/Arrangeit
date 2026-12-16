@@ -121,6 +121,28 @@ export function forgetHabits(): void {
 }
 
 /**
+ * Merge habits from an exported settings file into the ones already here.
+ * Counts are added, not replaced, so importing twice does not double anything
+ * the user has not imported twice. Used by `settings.importAll`.
+ */
+export function importHabits(incoming: HabitMap, merge = true): number {
+  const current = merge ? { ...readHabits() } : {};
+  let merged = 0;
+  for (const [key, habit] of Object.entries(incoming ?? {})) {
+    if (!habit || typeof habit.folder !== "string" || !Number.isFinite(habit.count)) continue;
+    const existing = current[key];
+    if (existing && merge) continue; // local history wins; nothing to add
+    current[key] = { folder: String(habit.folder), count: Math.max(1, Math.floor(habit.count)) };
+    merged += 1;
+  }
+  const entries = Object.entries(current)
+    .sort((a, b) => b[1].count - a[1].count)
+    .slice(0, MAX_ENTRIES);
+  persist(Object.fromEntries(entries));
+  return merged;
+}
+
+/**
  * The remembered folder for a file, but only if the structure the planner is
  * using actually has that folder — memory never invents a destination.
  */

@@ -166,6 +166,14 @@ export interface ReconcileOptions {
   merge: boolean;
   /** How deep to look for a category folder when nothing matches at that level. */
   maxDepth?: number;
+  /**
+   * v2.5 — the user protected this folder. A protected folder is never reused
+   * as a destination and never consolidated: writing into it would put files
+   * where the user asked us not to go.
+   */
+  isProtected?: (rel: string) => boolean;
+  /** v2.5 — may a plan write into a folder the user protected? Default no. */
+  writeIntoProtected?: boolean;
 }
 
 export interface ReconcileResult {
@@ -243,14 +251,16 @@ export function reconcileFolders(planned: string[], tree: FolderTree, options: R
       const segment = segments[index];
       let chosen: { rel: string; reason: string } | null = null;
 
+      const blocked = (rel: string) => Boolean(options.isProtected?.(rel)) && !options.writeIntoProtected;
+
       if (options.reuse) {
         const sibling = matchSibling(tree, parent, segment);
-        if (sibling) chosen = { rel: sibling.node.rel, reason: sibling.reason };
+        if (sibling && !blocked(sibling.node.rel)) chosen = { rel: sibling.node.rel, reason: sibling.reason };
         else if (parent === "") {
           // Nothing at the top level with that name — but there may be exactly one
           // folder *somewhere* that means this. Use it rather than make a twin.
           const anywhere = matchAnywhere(tree, segment, maxDepth);
-          if (anywhere) chosen = { rel: anywhere.node.rel, reason: anywhere.reason };
+          if (anywhere && !blocked(anywhere.node.rel)) chosen = { rel: anywhere.node.rel, reason: anywhere.reason };
         }
       }
 
@@ -309,7 +319,8 @@ export function reconcileFolders(planned: string[], tree: FolderTree, options: R
         const keeper =
           nodes.find((node) => plannedKeeper && key(node.rel) === key(plannedKeeper)) ??
           [...nodes].sort((a, b) => b.files - a.files || a.name.length - b.name.length)[0];
-        const sources = nodes.filter((node) => node !== keeper);
+        const sources = nodes.filter((node) => node !== keeper && !options.isProtected?.(node.rel));
+        if (options.isProtected?.(keeper.rel)) continue; // never pour folders into a protected one
         if (sources.length === 0) continue;
 
         // Every planned folder that meant this category now points at the keeper.

@@ -11,8 +11,8 @@ Built with **Rust + Tauri 2** for the filesystem work and **React + TypeScript**
   <img src="./docs/brand/lockup-light.png" width="158" align="right" alt="ArrangeIt" />
 </picture>
 
-> ### ⬇ [Download ArrangeIt 2.4.0 for Windows (x64)](https://github.com/mubareksam/Arrangeit/releases/download/v2.4.0/ArrangeIt_2.4.0_x64-setup.exe)
-> Run `ArrangeIt_2.4.0_x64-setup.exe` — no Rust, Node or other tooling required.
+> ### ⬇ [Download ArrangeIt 2.5.0 for Windows (x64)](https://github.com/mubareksam/Arrangeit/releases/download/v2.5.0/ArrangeIt_2.5.0_x64-setup.exe)
+> Run `ArrangeIt_2.5.0_x64-setup.exe` — no Rust, Node or other tooling required.
 > Already on an older version? Just run it: the installer upgrades in place (same app id +
 > install folder), so you never end up with two copies.
 > The build is unsigned, so SmartScreen may ask for **More info → Run anyway**.
@@ -20,10 +20,56 @@ Built with **Rust + Tauri 2** for the filesystem work and **React + TypeScript**
 ```
  ┌───────────────┬────────────────────────────────────────────┬────────────────┐
  │  Files        │  Arrange · Duplicates · Rename · Styles    │  Preview       │
- │  virtualised  │  Insights · History                        │  on demand     │
+ │  virtualised  │  Insights · History · Settings             │  on demand     │
  └───────────────┴────────────────────────────────────────────┴────────────────┘
     Ctrl+K opens the command palette from anywhere.
 ```
+
+## What's new in 2.5.0 — everything is customisable, and it can tell you why
+
+2.4.0 gave every folder one home. 2.5 makes that home **yours**: it explains each
+decision, remembers the ones you make, and never does anything it cannot justify
+in a sentence.
+
+- **Protected folders.** Say *never touch this* — a client's delivery, a photo
+  library someone else curates, a folder you are mid-way through. Protection
+  inherits into subfolders (or not, per folder), survives into every planner
+  (file moves, folder grouping, the house, pruning), and the file plan reports
+  the files it left alone **with your reason** attached. Shown with a shield in
+  the folder list; managed in **Settings → Protection**.
+- **Related files.** Five independent signals — the same word in the name, stems
+  that differ only by version, kindred file types, close dates, and already
+  sitting together — scored, and a group needs **two of them plus two file
+  types** before it is called a project. `acme_brief.pdf` + `acme_logo.png` +
+  `acme_pitch.mp4` in three different folders becomes one suggestion, not three
+  silent moves. Shown in the Arrange panel and as an insight.
+- **Empty folders, reviewed not swept.** `src`, `assets`, `docs`, `tests` and
+  folders you press *Keep* on are structure and are never named junk. The rest
+  get a **Review N folders** card: keep, remove to the Recycle Bin as one
+  undoable action, or leave for now. Nothing is ever removed on its own.
+- **Structure learning.** ArrangeIt reads the shape you actually build
+  (`Clients/Acme/Contracts` → *Client → Role*), writes it down with a confidence
+  and a sample count, and only *offers* it above your threshold (70 % by
+  default). Preview shows every folder it would create and every folder it would
+  skip — and a learned shape writes **inside** `Organised/`, never as a rival
+  root.
+- **Earned folders.** A folder is created because a file lands in it or below it,
+  never because a template had a tidy idea. The preview says **“Will create: 8”**
+  and **“Skipped (empty): 1”**, and **Settings → The house** lists folders you
+  want anyway.
+- **Insights that do something.** Every card now carries an id, a severity, the
+  files and folders it is about, and **buttons that open a tool with a preview** —
+  never a mutation. New cards: empty folders, scattered projects, naming
+  inconsistencies (dates written three ways, two separators), protected folders
+  worth a re-check, and a learned structure ready to use. Each type can be turned
+  off; any card can be snoozed for two weeks.
+- **One settings record.** `arrangeit.settings` (versioned) holds protection,
+  learning, templates, insight thresholds, empty-folder rules and forced folders.
+  Export everything to JSON, import it on another machine — habits included —
+  or forget what was learned without losing your protections.
+
+Every one of them is a **suggestion with a reason**, and every one of them is
+undone the same way: Ctrl+Z.
 
 ## What's new in 2.4.0 — one folder, however many you had
 
@@ -464,7 +510,10 @@ warm white on a frosted violet tile, one light sweep, a diagonal sheen, nothing 
 | **Duplicate finder** | SHA-256 byte-identical groups, plus near-duplicates: audio matched on duration, images on pixel dimensions, **perceptual dHash for visually similar pictures**, and fuzzy name matching. Stat strip + size/cross-folder/media filters. Keeper strategies (best quality · newest · oldest · largest · shortest path), thumbnail compare with the keeper ringed green, ignore list, *one per folder*, CSV report, Recycle Bin + undo. |
 | **Batch rename** | Token patterns (`{name} {ext} {counter} {date} {kind} {size} {folder}`), find/replace, case modes, sequence padding, live conflict detection, two-phase commit so `a ↔ b` swaps are safe. |
 | **Folder styles** | 25 glyphs × 20 colours × 16 presets, for **any** directory (not just subfolders of the scan root). Generates a real 16/32/48/256 px `.ico`, writes a quoted `IconResource` `desktop.ini`, applies `attrib +r/+s/+h`, flushes the shell cache with `ie4uinit -show`. Re-applying clears old attributes first, and **Remove style** restores the default look. *Auto-style* picks a look from the dominant file type. |
-| **Folder intelligence** | `buildInsights()` — duplicates, screenshots, large files, stale downloads, installers, junk drawers, similar names, unstyled folders. |
+| **Folder intelligence** | `buildInsights()` — duplicates, screenshots, large files, stale downloads, installers, junk drawers, similar names, unstyled folders, **empty folders, scattered projects, naming inconsistencies, protected-folder review and learned-structure offers** — each with a reason, a severity and buttons that open a reviewed plan. |
+| **Protection** | Your own *never touch* folders, inherited into subfolders, honoured by every planner and reported in the plan with the reason you typed. |
+| **Learning** | Frequency-based habits and structure templates (`year → client → role`), offered above a confidence threshold you set, previewed with the folders they would create, never applied automatically. |
+| **Settings** | One versioned `arrangeit.settings` record: protection, learning, insight types and thresholds, empty-folder rules, forced folders, plus export/import of everything learned. |
 | **Preview** | Real previews via Tauri's asset protocol: image thumbnails, inline video playback, audio playback with a waveform decoded from the actual file, plus text previews, metadata and the planned destination. |
 | **Themes** | Dusk, Midnight, Amber and Paper, persisted per machine. Every theme is a glass recipe: translucent surfaces, aurora mesh, film grain. |
 | **Command palette** | `Ctrl+K` — every action, tab, theme and folder in one fuzzy search. |
@@ -484,7 +533,7 @@ Desktop app (needs Rust 1.77+ and `cargo install tauri-cli@^2`):
 ```bash
 cargo tauri dev
 npm run icons        # regenerate every icon from the vector master
-cargo tauri build    # → src-tauri/target/release/bundle/nsis/ArrangeIt_2.4.0_x64-setup.exe
+cargo tauri build    # → src-tauri/target/release/bundle/nsis/ArrangeIt_2.5.0_x64-setup.exe
 ```
 
 ## How it works
@@ -495,7 +544,13 @@ The app is split into a **pure planner** and a **thin executor**:
 src/lib/organizer/
 ├── types.ts      # AppFile, ArrangeRule, DuplicateGroup, FolderStyle…
 ├── engine.ts     # arrangePreview, findDuplicates, applyRename, buildDesktopIni — no I/O
-├── mockData.ts   # 36 deliberately messy demo files
+├── house.ts      # the one-root house: 128 folders → Organised/ with six areas
+├── protections.ts# the user's own "never touch this", inherited or shallow
+├── projects.ts   # related-file clusters, five weighted signals, two required
+├── empty.ts      # empty folders: structural / scaffold / kept / junk
+├── templates.ts  # structure learning and template application
+├── settings.ts   # the single versioned arrangeit.settings record
+├── mockData.ts   # 81 deliberately messy demo files
 └── bridge.ts     # invoke() to Rust, or an in-browser simulation
 
 src-tauri/src/

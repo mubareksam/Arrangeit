@@ -3984,3 +3984,460 @@ button.brand:focus-visible {
   gap: 2px;
   min-width: 0;
 }
+
+/* ------------------------------------------------------------------ */
+/* v2.5 — settings, protection, empties, templates, related files      */
+/* ------------------------------------------------------------------ */
+
+.foldershield {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  margin-right: 2px;
+  border-radius: 6px;
+  color: var(--text-3);
+  opacity: 0;
+  cursor: pointer;
+  transition: opacity 0.12s var(--ease), color 0.12s var(--ease), background 0.12s var(--ease);
+}
+
+.filerow:hover .foldershield,
+.foldershield.on,
+.foldershield:focus-visible {
+  opacity: 1;
+}
+
+.foldershield.on {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+
+.foldershield:hover {
+  background: color-mix(in srgb, var(--text-1) 10%, transparent);
+}
+
+.insight-sev {
+  margin-left: 7px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 9.5px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  vertical-align: 1px;
+}
+
+.insight-sev.sev-attention {
+  color: #ffb4a2;
+  background: color-mix(in srgb, #ff7d8c 18%, transparent);
+}
+
+.insight-sev.sev-info {
+  color: var(--text-3);
+  background: color-mix(in srgb, var(--text-1) 8%, transparent);
+}
+
+.insight-snooze {
+  margin-left: auto;
+  opacity: 0.75;
+}
+
+.smart-breakdown {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  padding: 0 10px 6px;
+  min-width: 0;
+}
+
+.smart-breakdown .label {
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-3);
+  flex: none;
+}
+
+.relatedcard {
+  border: 1px solid var(--border-soft);
+  border-radius: var(--r-md);
+  background: color-mix(in srgb, var(--surface-2) 55%, transparent);
+  overflow: hidden;
+}
+
+.relatedcard-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 9px;
+  min-width: 0;
+}
+
+.relatedrow {
+  display: grid;
+  grid-template-columns: minmax(72px, auto) 1fr auto;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.relatedrow-label {
+  font-weight: 600;
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ---- settings ---- */
+
+.settings .panel-head .mono {
+  font-size: 10.5px;
+  color: var(--text-3);
+}
+
+.settings-body {
+  display: grid;
+  grid-template-columns: 168px 1fr;
+  gap: 0;
+  min-height: 0;
+  flex: 1;
+  overflow: hidden;
+}
+
+.settings-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 8px;
+  border-right: 1px solid var(--border-soft);
+  overflow-y: auto;
+}
+
+.settings-nav-item {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 9px;
+  border-radius: 7px;
+  border: 0;
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.settings-nav-item:hover {
+  background: color-mix(in srgb, var(--text-1) 7%, transparent);
+}
+
+.settings-nav-item.active {
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  color: var(--text-1);
+}
+
+.settings-pane {
+  padding: 12px 14px 18px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  min-width: 0;
+}
+
+.settings-h {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.settings-notice {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 9px;
+  border-radius: 8px;
+  font-size: 11.5px;
+  color: var(--text-2);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  border: 1px solid color-mix(in srgb, var(--accent) 26%, transparent);
+}
+
+.settings-add {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.settings-add .input {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+
+.settings-toggle {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--text-2);
+  cursor: pointer;
+  padding: 3px 0;
+}
+
+.settings-toggle input {
+  margin-top: 2px;
+  accent-color: var(--accent);
+}
+
+.settings-toggle em {
+  display: block;
+  font-style: normal;
+  font-size: 10.5px;
+  color: var(--text-3);
+}
+
+.settings-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--text-2);
+  flex-wrap: wrap;
+}
+
+.settings-field.column {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+}
+
+.settings-field input[type="range"] {
+  flex: 1 1 140px;
+  accent-color: var(--accent);
+}
+
+.settings-field .input.sm {
+  width: 88px;
+}
+
+.settings-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  gap: 2px 14px;
+}
+
+.settings-grid.two {
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+}
+
+.settings-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 4px;
+}
+
+.settings-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 7px 9px;
+  border-radius: 8px;
+  border: 1px solid var(--border-soft);
+  background: color-mix(in srgb, var(--surface-2) 45%, transparent);
+  min-width: 0;
+}
+
+.settings-row-icon {
+  color: var(--text-3);
+  flex: none;
+}
+
+.settings-row-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.settings-row-title {
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.settings-empty {
+  font-size: 11.5px;
+  color: var(--text-3);
+  padding: 8px 0;
+}
+
+.settings-meta {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.settings-meta div {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 8px 10px;
+  border-radius: 9px;
+  border: 1px solid var(--border-soft);
+}
+
+.settings-meta strong {
+  font-size: 16px;
+}
+
+/* ---- empty review ---- */
+
+.emptyreview,
+.tplpreview {
+  width: min(620px, 100%);
+  max-height: min(78vh, 720px);
+  border-radius: var(--r-xl);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px 18px 14px;
+  box-shadow: var(--shadow-lg), inset 0 1px 0 var(--glass-hi);
+  animation: pop-in 0.2s var(--ease);
+  min-height: 0;
+}
+
+.emptyreview-head {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.emptyreview-intro,
+.tplpreview-intro {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+
+.emptyreview-list,
+.tplpreview-list {
+  flex: 1;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-height: 0;
+}
+
+.emptyreview-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 7px 9px;
+  border-radius: 8px;
+  border: 1px solid var(--border-soft);
+  cursor: pointer;
+}
+
+.emptyreview-row:hover {
+  background: color-mix(in srgb, var(--text-1) 5%, transparent);
+}
+
+.emptyreview-row input {
+  accent-color: var(--accent);
+}
+
+.emptyreview-icon {
+  color: var(--text-3);
+}
+
+.emptyreview-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.emptyreview-title {
+  font-size: 12px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.emptyreview-kind {
+  font-size: 10px;
+  color: var(--text-3);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.emptyreview-empty {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-3);
+  font-size: 12px;
+  padding: 12px 0;
+}
+
+.emptyreview-foot,
+.tplpreview-foot {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  border-top: 1px solid var(--border-soft);
+  padding-top: 10px;
+}
+
+/* ---- template preview ---- */
+
+.tplpreview-cols {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  min-height: 0;
+  flex: 1;
+}
+
+.tplpreview-col {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+  min-height: 0;
+}
+
+.tplpreview-col.muted {
+  opacity: 0.75;
+}
+
+.tplpreview-head {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 10.5px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+
+.tplpreview-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 8px;
+  border-radius: 7px;
+  border: 1px solid var(--border-soft);
+  font-size: 11.5px;
+  min-width: 0;
+}

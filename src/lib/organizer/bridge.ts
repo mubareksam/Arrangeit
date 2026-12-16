@@ -17,7 +17,7 @@ import type {
   UndoOp,
   UndoRecord,
 } from "./types";
-import { DEMO_ROOT, MOCK_FILES, MOCK_FOLDERS } from "./mockData";
+import { DEMO_ROOT, MOCK_EMPTY_DIRS, MOCK_FILES, MOCK_FOLDERS } from "./mockData";
 import { humanBytes, styleSteps, uid } from "./engine";
 
 export function isTauri(): boolean {
@@ -109,6 +109,25 @@ export async function pruneEmptyFolders(
 }
 
 /**
+ * Demo only: puts back folders the empty-folder review removed, so the browser
+ * demo can undo the action honestly. On Windows the folders are in the Recycle
+ * Bin and are restored from there, so there is nothing for this to do.
+ */
+export async function restoreFolders(root: string, rels: string[]): Promise<{ restored: string[] }> {
+  void root;
+  if (isTauri()) return { restored: [] };
+  const state = disk();
+  const restored: string[] = [];
+  for (const raw of rels) {
+    const rel = raw.replace(/\\/g, "/").replace(/^\/+|\/+$/g, "");
+    if (!rel) continue;
+    if (!state.dirs.some((dir) => dir.toLowerCase() === rel.toLowerCase())) state.dirs.push(rel);
+    restored.push(rel);
+  }
+  return { restored };
+}
+
+/**
  * The folder ArrangeIt was launched with — set when a folder is opened through
  * the Explorer context menu (`ArrangeIt.exe "C:\Some\Folder"`).
  */
@@ -126,7 +145,7 @@ export async function startupFolder(): Promise<string | null> {
  * stand in for one — including browsing into them, so the folder list, the
  * breadcrumbs and the Up button behave the same as they do on Windows.
  */
-const DEMO_DIRS = MOCK_FOLDERS.map((folder) => folder.name);
+const DEMO_DIRS = [...MOCK_FOLDERS.map((folder) => folder.name), ...MOCK_EMPTY_DIRS];
 
 /**
  * The demo's files and folders are mutable, so pressing Move in the browser demo

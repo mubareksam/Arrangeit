@@ -42,6 +42,9 @@ import {
 } from "./tree";
 import { housePathFor } from "./house";
 import { protectionOf } from "./protected";
+import { findProtection, protectionReason } from "./protections";
+import { detectNamingIssues } from "./naming";
+import type { ProtectionEntry } from "./settings";
 import { categoryFolder, classify as classifyFile } from "./taxonomy";
 import { smartPlan } from "./smart";
 
@@ -287,6 +290,29 @@ export interface ArrangePlanOptions {
    * of opening a new pile next to it.
    */
   house?: string;
+  /**
+   * v2.5 — the user's own protected folders. A file inside one is left where it
+   * is and reported in `protectedFiles` with the reason the user typed.
+   */
+  protections?: ProtectionEntry[];
+  /** v2.5 — inherit protections to subfolders (default on). */
+  inheritProtections?: boolean;
+  /** v2.5 — folders a template may create even when nothing lands in them. */
+  forceFolders?: string[];
+}
+
+/** v2.5 — a folder the plan will actually create, and why it earned the right. */
+export interface EarnedFolder {
+  folder: string;
+  /** Files that land in it or below it. */
+  files: number;
+  reason: string;
+}
+
+/** v2.5 — a folder the template asked for and the plan refuses to create. */
+export interface SkippedFolder {
+  folder: string;
+  reason: string;
 }
 
 export interface ArrangePlan {
@@ -305,6 +331,10 @@ export interface ArrangePlan {
   prunable: string[];
   /** file id → the folder it will really be in. */
   folders: Map<string, string>;
+  /** v2.5 — folders that earned a place because something lands in them. */
+  earnedFolders: EarnedFolder[];
+  /** v2.5 — folders the template wanted and the plan skipped. */
+  skippedFolders: SkippedFolder[];
 }
 
 /**
@@ -356,12 +386,23 @@ export function arrangePlan(
     }
   }
 
+  /* v2.5 — the user's own protections, matched on the absolute path. */
+  const userEntries = (options.protections ?? []).filter((entry) => entry.source === "user");
+  const inheritUser = options.inheritProtections ?? true;
+  const userProtection = (path: string) => (userEntries.length ? findProtection(path, userEntries, inheritUser) : null);
+  const absolute = (rel: string) => (root ? `${root}\\${rel.replace(/\//g, "\\")}` : rel);
+
   const movable: AppFile[] = [];
   const protectedFiles: { file: AppFile; reason: string }[] = [];
   const keptInFolders: { file: AppFile; folder: string }[] = [];
   for (const file of files) {
     const rel = relFolder(file.path, root);
     if (protect) {
+      const mine = userProtection(file.path || absolute(rel));
+      if (mine) {
+        protectedFiles.push({ file, reason: protectionReason(mine, root) });
+        continue;
+      }
       const protection = protectionOf(file, rel);
       if (protection) {
         protectedFiles.push({ file, reason: protection.reason });
@@ -389,7 +430,12 @@ export function arrangePlan(
 
   /* ---- 3. what the disk already has ------------------------------- */
 
-  const reconciled = reconcileFolders([...new Set(raw.values())], tree, { reuse, merge, maxDepth: options.maxDepth });
+  const reconciled = reconcileFolders([...new Set(raw.values())], tree, {
+    reuse,
+    merge,
+    maxDepth: options.maxDepth,
+    isProtected: (rel) => Boolean(userProtection(absolute(rel))),
+  });
 
   const folders = new Map<string, string>();
   for (const file of movable) folders.set(file.id, reconciled.folder(raw.get(file.id) ?? ""));
@@ -444,15 +490,61 @@ export function arrangePlan(
     (a, b) => a.targetFolder.localeCompare(b.targetFolder, undefined, { numeric: true }) || byName(a.file, b.file),
   );
 
+  /* ---- 6. earned folders (v2.5) ----------------------------------- */
+
+  // A folder is created because something lands in it or below it — never
+  // because a template had a tidy idea. Everything else is reported, not made.
+  const targets = meaningful.map((item) => item.targetFolder.toLowerCase().replace(/\//g, "\\"));
+  const landsBelow = (folder: string): number => {
+    const base = folder.toLowerCase().replace(/\//g, "\\");
+    if (!base) return 0;
+    return targets.filter((target) => target === base || target.startsWith(`${base}\\`)).length;
+  };
+  const forced = new Set((options.forceFolders ?? []).map((folder) => folder.toLowerCase().replace(/\//g, "\\")));
+
+  const earnedFolders: EarnedFolder[] = [];
+  const skippedFolders: SkippedFolder[] = [];
+  const seenFolders = new Set<string>();
+  for (const folder of [...reconciled.created, ...reconciled.reuse.map((note) => note.to)]) {
+    const clean = folder.replace(/\\/g, "/");
+    const key = clean.toLowerCase();
+    if (!clean || seenFolders.has(key)) continue;
+    seenFolders.add(key);
+    if (userProtection(absolute(clean))) {
+      skippedFolders.push({ folder: clean, reason: "this folder is protected" });
+      continue;
+    }
+    const count = landsBelow(clean);
+    if (count > 0) {
+      const direct = meaningful.filter((item) => item.targetFolder.toLowerCase() === key).length;
+      earnedFolders.push({
+        folder: clean,
+        files: count,
+        reason: direct > 0 ? `${direct} file${direct === 1 ? "" : "s"} land in it` : `holds ${count} file${count === 1 ? "" : "s"} below it`,
+      });
+    } else if (forced.has(key)) {
+      earnedFolders.push({ folder: clean, files: 0, reason: "you asked to keep this folder" });
+    } else {
+      skippedFolders.push({ folder: clean, reason: "nothing lands in it or below it" });
+    }
+  }
+
+  const created = reconciled.created.filter(
+    (folder) => earnedFolders.some((earned) => earned.folder.toLowerCase() === folder.toLowerCase()),
+  );
+  const prunable = reconciled.prunable.filter((folder) => !userProtection(absolute(folder)));
+
   return {
     items: meaningful,
     protectedFiles,
     keptInFolders,
     reuse: reconciled.reuse,
     merges: reconciled.merges,
-    created: reconciled.created,
-    prunable: reconciled.prunable,
+    created,
+    prunable,
     folders,
+    earnedFolders: earnedFolders.sort((a, b) => a.folder.localeCompare(b.folder)),
+    skippedFolders: skippedFolders.sort((a, b) => a.folder.localeCompare(b.folder)),
   };
 }
 
@@ -1073,11 +1165,25 @@ const DAY = 86_400_000;
  * Turns the folder contents into a short, ranked to-do list. Everything here is
  * derived from data the app already has — no telemetry, no AI service.
  */
+export interface InsightContext {
+  /** v2.5 — empty folders, already classified. */
+  empties?: { junk: { rel: string; name: string }[] };
+  /** v2.5 — related-file clusters. */
+  projects?: { label: string; files: AppFile[]; folders: string[]; destination: string; scattered: boolean; reason: string }[];
+  /** v2.5 — the user's protected folders. */
+  protections?: ProtectionEntry[];
+  /** v2.5 — learned templates that passed the threshold. */
+  templates?: { name: string; confidence: number; levels: string[] }[];
+  /** v2.5 — threshold below which a learned template is not offered. */
+  templateThreshold?: number;
+}
+
 export function buildInsights(
   files: AppFile[],
   folders: { name: string; files: number; bytes: number }[],
   groups: DuplicateGroup[],
   styledFolders: Set<string>,
+  context: InsightContext = {},
 ): Insight[] {
   const insights: Insight[] = [];
   const now = Date.now();
@@ -1245,5 +1351,132 @@ export function buildInsights(
     });
   }
 
-  return insights;
+  /* ---- v2.5: the new insight kinds -------------------------------- */
+
+  /** Every new insight carries the same four things: id, reason, buttons, a way out. */
+  const push = (insight: Insight) => {
+    insights.push({
+      severity: "suggestion",
+      dismissible: true,
+      summary: insight.detail,
+      actions: [{ label: insight.actionLabel, tool: insight.target, primary: true }],
+      ...insight,
+    });
+  };
+
+  // 1. Empty folders — a review, never a removal.
+  const empties = context.empties?.junk ?? [];
+  if (empties.length > 0) {
+    push({
+      id: "empty-folders",
+      kind: "empty-folders",
+      title: `${empties.length} empty folder${empties.length === 1 ? "" : "s"}`,
+      detail:
+        "Nothing inside them and nothing below them. They are structure only if you say so — reviewing is free, and removal goes to the Recycle Bin.",
+      impact: `${empties.length} folder${empties.length === 1 ? "" : "s"}`,
+      actionLabel: `Review ${empties.length} folder${empties.length === 1 ? "" : "s"}`,
+      target: "empty",
+      affectedFolders: empties.map((folder) => folder.rel),
+      actions: [
+        { label: `Review ${empties.length} folder${empties.length === 1 ? "" : "s"}`, tool: "empty", primary: true },
+        { label: "Keep them all", tool: "empty", params: { keep: empties.map((folder) => folder.rel) } },
+      ],
+      count: empties.length,
+      weight: 55,
+    });
+  }
+
+  // 2. Related files scattered across folders.
+  const scattered = (context.projects ?? []).filter((cluster) => cluster.scattered && cluster.files.length >= 3);
+  if (scattered.length > 0) {
+    const spread = new Set(scattered.flatMap((cluster) => cluster.folders)).size;
+    const loose = scattered.reduce((sum, cluster) => sum + cluster.files.length, 0);
+    push({
+      id: "scattered-projects",
+      kind: "scattered",
+      title: `${scattered.length} project${scattered.length === 1 ? "" : "s"} spread over ${spread} folders`,
+      detail: `“${scattered[0].label}” alone has ${scattered[0].files.length} files in ${scattered[0].folders.length} folders. Grouping reads them from one place without touching their names.`,
+      impact: `${loose} files`,
+      actionLabel: "Review related files",
+      target: "arrange",
+      affectedFolders: [...new Set(scattered.flatMap((cluster) => cluster.folders))],
+      files: scattered.flatMap((cluster) => cluster.files.map((file) => file.id)),
+      actions: [
+        { label: "Review related files", tool: "arrange", params: { section: "projects" }, primary: true },
+        { label: "Show the files", tool: "files", params: { ids: scattered.flatMap((cluster) => cluster.files.map((file) => file.id)) } },
+      ],
+      count: loose,
+      weight: 60,
+    });
+  }
+
+  // 3. Naming inconsistencies.
+  const naming = detectNamingIssues(files).slice(0, 1)[0];
+  if (naming) {
+    push({
+      id: naming.id,
+      kind: "naming",
+      title: naming.title,
+      detail: naming.detail,
+      impact: `${naming.files.length} files`,
+      actionLabel: "Show them",
+      target: "files",
+      files: naming.files,
+      actions: [
+        { label: "Show them", tool: "files", params: { ids: naming.files }, primary: true },
+        { label: "Review renames", tool: "rename", params: { ids: naming.files } },
+      ],
+      count: naming.files.length,
+      weight: 30,
+    });
+  }
+
+  // 4. Protected folders worth a second look (old, or roomy).
+  const entries = (context.protections ?? []).filter((entry) => entry.source === "user");
+  const aging = entries.filter((entry) => {
+    const made = Date.parse(entry.createdAt);
+    return Number.isFinite(made) && now - made > 180 * DAY;
+  });
+  if (aging.length > 0) {
+    push({
+      id: "protection-review",
+      kind: "protection-review",
+      title: `${aging.length} protected folder${aging.length === 1 ? "" : "s"} to re-check`,
+      detail: "You protected these a while ago. Arrange never touches them — check the list is still what you meant.",
+      impact: `${aging.length} folder${aging.length === 1 ? "" : "s"}`,
+      actionLabel: "Review protections",
+      target: "protect",
+      affectedFolders: aging.map((entry) => entry.path),
+      actions: [
+        { label: "Review protections", tool: "protect", primary: true },
+        { label: "Show protected files", tool: "files", params: { protected: true } },
+      ],
+      count: aging.length,
+      weight: 20,
+    });
+  }
+
+  // 5. A learned template that is ready to be offered.
+  const threshold = context.templateThreshold ?? 0.7;
+  const ready = (context.templates ?? []).filter((template) => template.confidence >= threshold);
+  if (ready.length > 0) {
+    const best = [...ready].sort((a, b) => b.confidence - a.confidence)[0];
+    push({
+      id: "template-opportunity",
+      kind: "template-opportunity",
+      title: `A structure you keep using: ${best.name}`,
+      detail: `Built from your own previous moves — ${Math.round(best.confidence * 100)} % of them follow ${best.levels.join(" → ")}.`,
+      impact: `${Math.round(best.confidence * 100)} % match`,
+      actionLabel: "Use learned template",
+      target: "learn",
+      actions: [
+        { label: "Use learned template", tool: "learn", params: { name: best.name }, primary: true },
+        { label: "Review templates", tool: "protect", params: { section: "templates" } },
+      ],
+      count: ready.length,
+      weight: 45,
+    });
+  }
+
+  return insights.sort((a, b) => (b.weight ?? 0) - (a.weight ?? 0));
 }
