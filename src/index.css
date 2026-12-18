@@ -4747,3 +4747,30 @@ button.brand:focus-visible {
 .planpreview-list li {
   min-width: 0;
 }
+
+/* ==================================================================== */
+/* v2.6 — Folders: recent list and the exclude list                     */
+/* ==================================================================== */
+
+.tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 4px 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border-soft);
+  background: color-mix(in srgb, var(--surface-2) 55%, transparent);
+  font-size: 11px;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.tag .btn.sm.ghost {
+  padding: 1px 4px;
+  height: auto;
+}
+
+/* The exclude notice in the Arrange footer. */
+.footbar .hint svg {
+  vertical-align: -1px;
+}

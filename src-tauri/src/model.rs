@@ -1,6 +1,7 @@
 //! Shared data model. Field names are camelCase on the wire so the TypeScript
 //! `AppFile` in `src/lib/organizer/types.ts` deserialises without a mapping layer.
 
+use crate::paths;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
@@ -124,17 +125,21 @@ pub fn sanitize_segment(value: &str) -> String {
 }
 
 /// Rename with a copy+delete fallback so moves across volumes still work.
+///
+/// Both sides go through `paths::extended`, so a file whose destination is past
+/// the 260-character limit moves like any other. The paths the user sees are
+/// unchanged.
 pub fn move_file(from: &Path, to: &Path) -> std::io::Result<()> {
     // Undo replays an `UndoOp` through this function, and a moved folder is an
     // `UndoOp` too: rename it back rather than trying to copy a directory.
-    if from.is_dir() {
-        return std::fs::rename(from, to);
+    if paths::metadata(from).map(|meta| meta.is_dir()).unwrap_or(false) {
+        return paths::rename(from, to);
     }
-    match std::fs::rename(from, to) {
+    match paths::rename(from, to) {
         Ok(()) => Ok(()),
         Err(_) => {
-            std::fs::copy(from, to)?;
-            std::fs::remove_file(from)
+            std::fs::copy(paths::extended(from), paths::extended(to))?;
+            std::fs::remove_file(paths::extended(from))
         }
     }
 }
@@ -142,7 +147,7 @@ pub fn move_file(from: &Path, to: &Path) -> std::io::Result<()> {
 /// `name.ext`, `name (2).ext`, `name (3).ext`, … until the path is free.
 pub fn uniquify(dir: &Path, name: &str) -> std::path::PathBuf {
     let candidate = dir.join(name);
-    if !candidate.exists() {
+    if !paths::existing(&candidate) {
         return candidate;
     }
     let (stem, ext) = match name.rsplit_once('.') {
@@ -151,9 +156,52 @@ pub fn uniquify(dir: &Path, name: &str) -> std::path::PathBuf {
     };
     for n in 2..10_000 {
         let next = dir.join(format!("{stem} ({n}){ext}"));
-        if !next.exists() {
+        if !paths::existing(&next) {
             return next;
         }
     }
     dir.join(format!("{stem} (copy){ext}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sanitize_strips_characters_windows_refuses() {
+        assert_eq!(sanitize_segment(r#"a<b>c:d"e/f\g|h?i*j"#), "abcdefghij");
+    }
+
+    #[test]
+    fn sanitize_keeps_unicode_and_spaces_inside() {
+        assert_eq!(sanitize_segment("Photos 2024 – Hawassa"), "Photos 2024 – Hawassa");
+    }
+
+    #[test]
+    fn sanitize_trims_trailing_dots_and_spaces() {
+        assert_eq!(sanitize_segment("folder... "), "folder");
+    }
+
+    #[test]
+    fn extensions_are_lowercased() {
+        assert_eq!(ext_of("IMG_0421.HEIC"), "heic");
+        assert_eq!(ext_of("no-extension"), "");
+    }
+
+    #[test]
+    fn kinds_match_the_frontend_table() {
+        assert_eq!(kind_for_ext("jpg"), "image");
+        assert_eq!(kind_for_ext("mp4"), "video");
+        assert_eq!(kind_for_ext("mp3"), "audio");
+        assert_eq!(kind_for_ext("pdf"), "document");
+        assert_eq!(kind_for_ext("zip"), "archive");
+        assert_eq!(kind_for_ext("ts"), "code");
+        assert_eq!(kind_for_ext("wat"), "other");
+    }
+
+    #[test]
+    fn human_bytes_is_readable() {
+        assert_eq!(human_bytes(512), "512 B");
+        assert_eq!(human_bytes(2048), "2.0 KB");
+    }
 }

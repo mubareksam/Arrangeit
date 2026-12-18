@@ -61,6 +61,10 @@ jobs:
       - name: Install frontend dependencies
         run: npm ci
 
+      - name: Rust tests (path safety, long paths, model)
+        shell: pwsh
+        run: cargo test --manifest-path src-tauri/Cargo.toml --lib -- --nocapture
+
       - name: Build installer
         shell: pwsh
         run: |

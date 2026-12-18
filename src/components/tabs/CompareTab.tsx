@@ -36,6 +36,7 @@ const FILTERS: { id: Filter; label: string }[] = [
 export function CompareTab({
   root,
   folders,
+  recent = [],
   left,
   right,
   hashed,
@@ -55,6 +56,8 @@ export function CompareTab({
 }: {
   root: string;
   folders: FolderEntry[];
+  /** Folders opened recently — comparing yesterday's folder should be one click. */
+  recent?: string[];
   left: string;
   right: string;
   hashed: boolean;
@@ -88,8 +91,13 @@ export function CompareTab({
       seen.add(folder.path.toLowerCase());
       rows.push({ path: folder.path, label: folder.path });
     }
+    for (const folder of recent) {
+      if (seen.has(folder.toLowerCase())) continue;
+      seen.add(folder.toLowerCase());
+      rows.push({ path: folder, label: `${folder}  ·  recent` });
+    }
     return rows;
-  }, [folders, root]);
+  }, [folders, recent, root]);
 
   const pairs = useMemo(() => {
     if (!report) return [];

@@ -8,6 +8,21 @@ import { TABS, THEMES, TopBar, type TabId } from "./components/TopBar";
 import { PanelBoundary } from "./components/PanelBoundary";
 import { useAnalysis } from "./lib/useAnalysis";
 import {
+  beginJournal,
+  closeJournal,
+  forgetRecentFolder,
+  isExcluded,
+  noteRecentFolder,
+  readExcludedFolders,
+  readHistory,
+  readJournal,
+  readRecentFolders,
+  verifyHistory,
+  writeExcludedFolders,
+  writeHistory,
+  type JournalEntry,
+} from "./lib/organizer/durability";
+import {
   compareFolders,
   comparePlan as buildComparePlan,
   type ComparePlan,
@@ -75,6 +90,7 @@ import {
   isTauri,
   listFolders,
   listenScanProgress,
+  pathsExist,
   pickFolder,
   pruneEmptyFolders,
   refreshShell,
@@ -285,6 +301,10 @@ export default function App() {
   const [scanned, setScanned] = useState(!tauri);
   /** True when the scanner hit `SCAN_LIMIT` and some files are not shown. */
   const [scanTruncated, setScanTruncated] = useState(false);
+  /** A run that began but never finished — written before it touched the disk. */
+  const [interrupted, setInterrupted] = useState<JournalEntry | null>(() => readJournal());
+  const [recentFolders, setRecentFolders] = useState<string[]>(() => readRecentFolders());
+  const [excludedFolders, setExcludedFolders] = useState<string[]>(() => readExcludedFolders());
   const [scannedAt, setScannedAt] = useState<string | null>(null);
   const [visualGroups, setVisualGroups] = useState<DuplicateGroup[]>([]);
   const [keepers, setKeepers] = useState<Record<string, string>>({});
@@ -321,7 +341,8 @@ export default function App() {
   // Every reversible action lives here for the life of the session. `undoStack`
   // is the same list with the undone ones filtered out, so History can show the
   // whole story — including what has already been put back.
-  const [actions, setActions] = useState<UndoRecord[]>([]);
+  /** v2.6 — History survives a restart; verified before it is offered. */
+  const [actions, setActions] = useState<UndoRecord[]>(() => readHistory());
   const undoStack = useMemo(() => actions.filter((action) => !action.undone), [actions]);
   const [toast, setToast] = useState<Toast | null>(null);
   // The plan empties the moment a real run files everything away — this keeps the
@@ -418,6 +439,37 @@ export default function App() {
     const stamped: UndoRecord = { ...record, ...extra, at: record.at ?? new Date().toISOString() };
     setActions((prev) => [...prev, stamped].slice(-100));
     return stamped.id;
+  }, []);
+
+  /* ---- v2.6: History that survives a restart ---------------------- */
+
+  // Written on every change: the list is small, and a lost History is the one
+  // thing people notice after a crash.
+  useEffect(() => {
+    writeHistory(actions);
+  }, [actions]);
+
+  // Checked once against the disk. An action whose files have moved stays in
+  // History as a record, but it stops offering an undo that cannot work.
+  useEffect(() => {
+    const stored = readHistory();
+    if (stored.length === 0) return;
+    let alive = true;
+    void (async () => {
+      try {
+        const destinations = stored.flatMap((record) => (record.ops ?? []).map((op) => op.to));
+        if (destinations.length === 0) return;
+        const answers = await pathsExist(destinations);
+        if (!alive) return;
+        const present = new Set(destinations.filter((_, index) => answers[index]));
+        setActions((current) => (current.length === 0 ? verifyHistory(stored, (path) => present.has(path)) : current));
+      } catch {
+        /* an unverifiable History is still a readable one */
+      }
+    })();
+    return () => {
+      alive = false;
+    };
   }, []);
 
   /* ---- v2.5: settings, protection, learning ----------------------- */
@@ -602,6 +654,7 @@ export default function App() {
 
         const bytes = result.files.reduce((sum, f) => sum + f.size, 0);
         setScanTruncated(result.truncated);
+        setRecentFolders(noteRecentFolder(result.root));
         pushLog(
           "scan",
           `Scanned ${baseName(result.root) || result.root}`,
@@ -703,7 +756,17 @@ export default function App() {
   }, [folders, customFolders]);
 
   const selectedFiles = useMemo(() => files.filter((f) => selection.has(f.id)), [files, selection]);
-  const scopedFiles = scope === "selected" && selectedFiles.length > 0 ? selectedFiles : files;
+  /** Files the user told us to leave alone, still shown but never planned. */
+  const excludedCount = useMemo(
+    () => (excludedFolders.length === 0 ? 0 : files.filter((file) => isExcluded(file.path, excludedFolders)).length),
+    [excludedFolders, files],
+  );
+
+  const scopedFiles = useMemo(() => {
+    const base = scope === "selected" && selectedFiles.length > 0 ? selectedFiles : files;
+    if (excludedFolders.length === 0) return base;
+    return base.filter((file) => !isExcluded(file.path, excludedFolders));
+  }, [excludedFolders, files, scope, selectedFiles]);
 
   /** The folders that already exist — the plan is reconciled against these. */
   const tree = useMemo(() => buildTree(files, root, dirs), [files, root, dirs]);
@@ -1036,7 +1099,23 @@ export default function App() {
     const task = beginTask(rule.dryRun ? "Running dry run" : "Moving files");
     try {
       const snapshot = files;
+      // Write down what is about to happen before it happens. If the app dies
+      // mid-run, the next start finds this and says so instead of pretending.
+      const journalId = `run-${Date.now()}`;
+      if (!rule.dryRun) {
+        beginJournal({
+          id: journalId,
+          kind: "arrange",
+          label: `${rule.action === "copy" ? "Copying" : "Moving"} ${items.length} files`,
+          paths: items.map((item) => item.file.path),
+          detail: `${rule.mode} · ${rule.action}`,
+        });
+      }
       const outcome = await executeArrange(items, rule.action, rule.dryRun, root);
+      if (!rule.dryRun) {
+        closeJournal(journalId);
+        setInterrupted(null);
+      }
       const mergedSources = plan.prunable.length;
       const undoId = pushUndo(outcome.undo, {
         note: mergedSources > 0 ? `${mergedSources} duplicate folder${mergedSources === 1 ? "" : "s"} went to the Recycle Bin and stay there.` : undefined,
@@ -1231,7 +1310,16 @@ export default function App() {
     try {
       const snapshot = files;
       const bytes = targets.reduce((sum, f) => sum + f.size, 0);
+      const journalId = `run-${Date.now()}`;
+      beginJournal({
+        id: journalId,
+        kind: "duplicate",
+        label: `Recycling ${targets.length} duplicates`,
+        paths: targets.map((file) => file.path),
+      });
       const outcome = await deleteDuplicates(targets.map((f) => f.path), bytes);
+      closeJournal(journalId);
+      setInterrupted(null);
       const paths = targets.map((f) => f.path);
       const undoId = pushUndo(outcome.undo, {
         // The desktop app hands the files to Windows; the demo keeps its own bin,
@@ -1324,7 +1412,16 @@ export default function App() {
     const task = beginTask(`Recycling ${targets.length} file${targets.length === 1 ? "" : "s"}`);
     try {
       const snapshot = files;
+      const journalId = `run-${Date.now()}`;
+      beginJournal({
+        id: journalId,
+        kind: "duplicate",
+        label: `Keeping the ${plan.side} side — recycling ${targets.length} files`,
+        paths,
+      });
       const outcome = await deleteDuplicates(paths, plan.bytes);
+      closeJournal(journalId);
+      setInterrupted(null);
       const undoId = pushUndo(outcome.undo, {
         reversible: !tauri,
         note: tauri ? "Those files are in the Recycle Bin — Windows restores them from there." : undefined,
@@ -2403,6 +2500,33 @@ export default function App() {
 
       {scanProgress ? <ScanRail progress={scanProgress} /> : null}
 
+      {interrupted ? (
+        <div className="banner warn" role="alert">
+          <Icon name="alert" size={13} />
+          <span>
+            <strong>{interrupted.label}</strong> started at{" "}
+            {new Date(interrupted.at).toLocaleString()} and did not report back — the app was closed or stopped while
+            it was working. Scan the folder again to see what actually happened; History may not match the disk until
+            you do.
+          </span>
+          <span className="spacer" />
+          <button
+            className="btn sm"
+            type="button"
+            onClick={() => {
+              if (root) void scanInto(root, true);
+              setInterrupted(null);
+            }}
+          >
+            <Icon name="refresh" size={11} />
+            Scan again
+          </button>
+          <button className="btn sm ghost" type="button" onClick={() => setInterrupted(null)}>
+            Dismiss
+          </button>
+        </div>
+      ) : null}
+
       {scanTruncated ? (
         <div className="banner warn" role="alert">
           <Icon name="alert" size={13} />
@@ -2467,6 +2591,7 @@ export default function App() {
         {tab === "arrange" ? (
           <ArrangeTab
             rule={rule}
+            excludedCount={excludedCount}
             setRule={setRule}
             items={items}
             summary={summary}
@@ -2504,6 +2629,7 @@ export default function App() {
           <CompareTab
             root={root}
             folders={folders}
+            recent={recentFolders}
             left={compareLeft}
             right={compareRight}
             hashed={compareHashed}
@@ -2679,6 +2805,14 @@ export default function App() {
             settings={settings}
             onChange={applySettings}
             root={root}
+            recentFolders={recentFolders}
+            excludedFolders={excludedFolders}
+            onOpenRecent={(path) => void openFolder(path)}
+            onForgetRecent={(path) => setRecentFolders(forgetRecentFolder(path))}
+            onExclude={(path) => setExcludedFolders(writeExcludedFolders([...excludedFolders, path]))}
+            onUnexclude={(path) =>
+              setExcludedFolders(writeExcludedFolders(excludedFolders.filter((entry) => entry !== path)))
+            }
             emptyJunk={emptyReport.junk.length}
             onOpenEmptyReview={() => setEmptyReviewOpen(true)}
             onLearnFromFolder={learnFromThisFolder}

@@ -45,6 +45,7 @@ const SECTIONS = [
   { id: "insights", label: "Insights", icon: "zap" },
   { id: "empty", label: "Empty folders", icon: "folder" },
   { id: "house", label: "The house", icon: "layers" },
+  { id: "folders", label: "Folders", icon: "grid" },
   { id: "data", label: "Your data", icon: "archive" },
 ] as const;
 
@@ -87,6 +88,12 @@ export function SettingsTab({
   onImport,
   onReset,
   notice,
+  recentFolders = [],
+  excludedFolders = [],
+  onOpenRecent,
+  onForgetRecent,
+  onExclude,
+  onUnexclude,
 }: {
   settings: Settings;
   onChange: (next: Settings) => void;
@@ -102,6 +109,14 @@ export function SettingsTab({
   onImport: (json: string) => void;
   onReset: (dropProtections: boolean) => void;
   notice?: string | null;
+  /** v2.6 — folders opened recently, newest first. */
+  recentFolders?: string[];
+  /** v2.6 — folders the planner must never touch. */
+  excludedFolders?: string[];
+  onOpenRecent?: (path: string) => void;
+  onForgetRecent?: (path: string) => void;
+  onExclude?: (path: string) => void;
+  onUnexclude?: (path: string) => void;
 }) {
   const [section, setSection] = useState<SectionId>("protection");
   const [path, setPath] = useState("");
@@ -543,6 +558,102 @@ export function SettingsTab({
                         <Icon name="close" size={11} />
                       </button>
                     </div>
+                  ))
+                )}
+              </div>
+            </>
+          ) : null}
+
+          {section === "folders" ? (
+            <>
+              <h3 className="settings-h">Folders you have been in</h3>
+              <p className="hint">
+                The last few folders you opened, kept on this machine so tomorrow starts where today stopped. Nothing is
+                sent anywhere.
+              </p>
+              <div className="row wrap" style={{ gap: 6 }}>
+                {recentFolders.length === 0 ? (
+                  <span className="hint">No folders opened yet.</span>
+                ) : (
+                  recentFolders.map((folder) => (
+                    <span className="tag" key={folder}>
+                      <button
+                        type="button"
+                        className="btn sm ghost"
+                        title={folder}
+                        onClick={() => onOpenRecent?.(folder)}
+                        style={{ maxWidth: 320, overflow: "hidden", textOverflow: "ellipsis" }}
+                      >
+                        {folder}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn sm ghost"
+                        aria-label={`Forget ${folder}`}
+                        onClick={() => onForgetRecent?.(folder)}
+                      >
+                        <Icon name="close" size={11} />
+                      </button>
+                    </span>
+                  ))
+                )}
+              </div>
+
+              <h3 className="settings-h">Leave these alone</h3>
+              <p className="hint">
+                A folder on this list is never planned, moved, renamed or pruned — the files stay visible in the list, but
+                every planner skips them. Use it for a folder someone else curates, or a project that must not move.
+              </p>
+              <div className="row wrap" style={{ gap: 6 }}>
+                <input
+                  className="input sm grow"
+                  placeholder="C:\Users\Sam\Client delivery"
+                  value={path}
+                  onChange={(event) => setPath(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key !== "Enter" || !path.trim()) return;
+                    onExclude?.(path.trim());
+                    setPath("");
+                  }}
+                />
+                <button
+                  className="btn sm"
+                  type="button"
+                  disabled={!path.trim()}
+                  onClick={() => {
+                    onExclude?.(path.trim());
+                    setPath("");
+                  }}
+                >
+                  <Icon name="plus" size={11} />
+                  Exclude
+                </button>
+                {root ? (
+                  <button className="btn sm ghost" type="button" onClick={() => onExclude?.(root)}>
+                    <Icon name="folder" size={11} />
+                    Exclude this folder
+                  </button>
+                ) : null}
+              </div>
+              <div className="row wrap" style={{ gap: 6, marginTop: 6 }}>
+                {excludedFolders.length === 0 ? (
+                  <span className="hint">Nothing excluded.</span>
+                ) : (
+                  excludedFolders.map((folder) => (
+                    <span className="tag" key={folder}>
+                      <Icon name="eye" size={10} />
+                      <span style={{ maxWidth: 260, overflow: "hidden", textOverflow: "ellipsis" }} title={folder}>
+                        {folder}
+                      </span>
+                      <button
+                        type="button"
+                        className="btn sm ghost"
+                        aria-label={`Stop excluding ${folder}`}
+                        onClick={() => onUnexclude?.(folder)}
+                      >
+                        <Icon name="close" size={11} />
+                      </button>
+                    </span>
                   ))
                 )}
               </div>
