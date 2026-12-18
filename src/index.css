@@ -169,13 +169,13 @@
 
   --text: #0d1524;
   --text-2: #46566c;
-  --text-3: #7686a0;
-  --accent: #2f6bf0;
+  --text-3: #59697f;  /* v2.6 — 4.99:1 on the paper background (was 3.29) */
+  --accent: #2456d8;  /* v2.6 — 5.5:1 (was 4.17) */
   --accent-2: #8b5cf6;
   --accent-soft: rgb(47 107 240 / 0.1);
   --accent-glow: rgb(47 107 240 / 0.32);
   --on-accent: #ffffff;
-  --ok: #12804d;
+  --ok: #0f7045;  /* v2.6 — 5.46:1 (was 4.43) */
   --warn: #a25a06;
   --danger: #cf2036;
   --media-bg: rgb(255 255 255 / 0.55);

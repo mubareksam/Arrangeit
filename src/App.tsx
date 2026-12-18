@@ -2886,7 +2886,7 @@ export default function App() {
       </footer>
 
       {toast ? (
-        <div className="toast" data-kind={toast.kind} role="status">
+        <div className="toast" data-kind={toast.kind} role="status" aria-live="polite" aria-atomic="true">
           <span className="dot" aria-hidden="true" />
           <span>{toast.message}</span>
           <button className="btn sm ghost" onClick={() => setToast(null)} aria-label="Dismiss">
