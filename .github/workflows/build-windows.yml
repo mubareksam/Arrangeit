@@ -104,8 +104,19 @@ jobs:
               Select-String -Pattern '^error(\[E\d+\])?:','panicked at','^test .* FAILED','assertion','left:','right:','^\s*--- stderr','Error','error:' |
               Select-Object -First 20 |
               ForEach-Object { Write-Host "::error::$($_.Line.Trim())" }
-            Get-Content cargo-test.log | Select-Object -Last 25 |
-              ForEach-Object { Write-Host "::error::tail $($_.Trim())" }
+            # The stderr of the failing build script is printed *before* the
+            # summary line, so annotate the window around it rather than the tail.
+            $lines = Get-Content cargo-test.log
+            $hit = ($lines | Select-String -Pattern 'failed to run custom build command' -SimpleMatch |
+              Select-Object -First 1).LineNumber
+            if ($hit) {
+              $from = [Math]::Max(0, $hit - 40)
+              $to = [Math]::Min($lines.Count - 1, $hit + 6)
+              $lines[$from..$to] | Where-Object { $_.Trim() -ne '' } |
+                ForEach-Object { Write-Host "::error::$($_.Trim())" }
+            }
+            Write-Host "dist present: $(Test-Path dist)"
+            Get-ChildItem dist -ErrorAction SilentlyContinue | Select-Object -First 3 Name | Out-String | Write-Host
             exit $code
           }
 
