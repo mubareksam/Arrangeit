@@ -3,7 +3,7 @@
   "private": true,
   "version": "2.6.0",
   "type": "module",
-  "description": "ArrangeIt — a fast, local-first file organizer for Windows (Tauri + Rust).",
+  "description": "ArrangeIt \u2014 a fast, local-first file organizer for Windows (Tauri + Rust).",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
@@ -30,10 +30,13 @@
     "@types/react": "^18.3.12",
     "@types/react-dom": "^18.3.1",
     "@vitejs/plugin-react": "^4.3.4",
-    "jsdom": "^31.3.0",
+    "jsdom": "^26.1.0",
     "sharp": "^0.35.5",
     "typescript": "^5.6.3",
     "vite": "^5.4.11",
     "vitest": "^2.1.9"
+  },
+  "engines": {
+    "node": ">=20"
   }
 }

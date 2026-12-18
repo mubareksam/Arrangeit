@@ -33,7 +33,17 @@ jobs:
         run: npx tsc --noEmit
 
       - name: Planner tests (incl. 20k-file budget)
-        run: npx vitest run
+        run: npx vitest run 2>&1 | tee vitest.log
+
+      # The log download is not always reachable; an annotation always is, so a
+      # failing test names itself in the pull request instead of hiding in a zip.
+      - name: Surface the failing tests
+        if: failure()
+        shell: bash
+        run: |
+          grep -E "FAIL |AssertionError|Error:|→" vitest.log | head -30 | while IFS= read -r line; do
+            echo "::error::${line}"
+          done
 
       - name: Bundle
         run: npx vite build
