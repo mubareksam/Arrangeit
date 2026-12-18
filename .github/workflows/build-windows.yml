@@ -85,7 +85,18 @@ jobs:
 
       - name: Rust tests (path safety, long paths, model)
         shell: pwsh
-        run: cargo test --manifest-path src-tauri/Cargo.toml --lib -- --nocapture
+        run: |
+          cargo test --manifest-path src-tauri/Cargo.toml --lib -- --nocapture *>&1 |
+            Tee-Object -FilePath cargo-test.log | Out-Host
+          $code = $LASTEXITCODE
+          if ($code -ne 0) {
+            # The raw log is not always reachable from the API, the annotation is.
+            Get-Content cargo-test.log |
+              Select-String -Pattern '^error(\[E\d+\])?:','panicked at','^test .* FAILED','assertion','left:','right:' |
+              Select-Object -First 14 |
+              ForEach-Object { Write-Host "::error::$($_.Line.Trim())" }
+            exit $code
+          }
 
       - name: Build installer
         shell: pwsh
