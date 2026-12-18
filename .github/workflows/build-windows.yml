@@ -93,13 +93,13 @@ jobs:
       - name: Rust tests (path safety, long paths, model)
         shell: pwsh
         run: |
-          cargo test --manifest-path src-tauri/Cargo.toml --lib -- --nocapture *>&1 |
-            Tee-Object -FilePath cargo-test.log | Out-Host
+          # `cmd /c` redirection, not a PowerShell pipeline: cargo writes the
+          # build script's stderr straight to the console handle, and Tee-Object
+          # does not always see it.
+          cmd /c "cargo test --manifest-path src-tauri\Cargo.toml --lib -- --nocapture 1>cargo-test.log 2>&1"
           $code = $LASTEXITCODE
+          Get-Content cargo-test.log -Tail 40 | Write-Host
           if ($code -ne 0) {
-            # The raw log is not reachable from the API on this runner, so the
-            # interesting lines are lifted into annotations: the failing tests,
-            # and the stderr block a failing Tauri build script writes.
             $lines = Get-Content cargo-test.log
             $picked = @()
             $picked += $lines | Select-String -Pattern '^test .* FAILED','panicked at','assertion' | ForEach-Object { $_.Line.Trim() }
@@ -109,7 +109,6 @@ jobs:
             $picked | Select-Object -Unique -First 10 | ForEach-Object {
               Write-Host ("::error::" + ($_ -replace '[\r\n]', ' '))
             }
-            Write-Host "dist present: $(Test-Path dist)"
             exit $code
           }
 
@@ -126,7 +125,8 @@ jobs:
             $body = $body -replace '`', "'"
             $text = "cargo test log (last 120 lines):`n`n" + "``````" + "`n" + $body + "`n" + "``````"
             Set-Content -Path comment.md -Value $text -Encoding utf8
-            gh pr comment ${{ github.event.number }} --body-file comment.md
+            $pr = gh pr list --head $env:GITHUB_REF_NAME --json number --jq '.[0].number'
+            if ($pr) { gh pr comment $pr --body-file comment.md } else { Write-Host "no pull request for this ref" }
           } else {
             Write-Host "no cargo-test.log"
           }
