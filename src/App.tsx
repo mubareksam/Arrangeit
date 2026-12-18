@@ -5,26 +5,17 @@ import { FileList, type FolderRow } from "./components/FileList";
 import { PreviewPane } from "./components/PreviewPane";
 import { TABS, THEMES, TopBar, type TabId } from "./components/TopBar";
 
-/** The scanner stops here so a runaway folder cannot exhaust memory. */
-const SCAN_LIMIT = 100_000;
-
-/** Stable empty result: a fresh array every render would re-trigger memos. */
-const EMPTY_GROUPS: DuplicateGroup[] = [];
-const EMPTY_INSIGHTS: Insight[] = [];
-
-/** Human names for the panel boundary: "Duplicates could not be drawn". */
-const PANEL_NAMES: Record<TabId, string> = {
-  arrange: "Arrange",
-  duplicates: "Duplicates",
-  rename: "Rename",
-  folders: "Folders",
-  insights: "Insights",
-  log: "History",
-  settings: "Settings",
-};
 import { PanelBoundary } from "./components/PanelBoundary";
 import { useAnalysis } from "./lib/useAnalysis";
+import {
+  compareFolders,
+  comparePlan as buildComparePlan,
+  type ComparePlan,
+  type CompareReport,
+  type CompareSide,
+} from "./lib/organizer/compare";
 import { ArrangeTab, type ArrangePreset } from "./components/tabs/ArrangeTab";
+import { CompareTab } from "./components/tabs/CompareTab";
 import { DuplicatesTab } from "./components/tabs/DuplicatesTab";
 import { FoldersTab } from "./components/tabs/FoldersTab";
 import { InsightsTab } from "./components/tabs/InsightsTab";
@@ -118,6 +109,25 @@ import type {
   UndoRecord,
 } from "./lib/organizer/types";
 import { DEFAULT_SIZE_RANGES, DEFAULT_SMART_OPTIONS } from "./lib/organizer/types";
+
+/** The scanner stops here so a runaway folder cannot exhaust memory. */
+const SCAN_LIMIT = 100_000;
+
+/** Stable empty result: a fresh array every render would re-trigger memos. */
+const EMPTY_GROUPS: DuplicateGroup[] = [];
+const EMPTY_INSIGHTS: Insight[] = [];
+
+/** Human names for the panel boundary: "Duplicates could not be drawn". */
+const PANEL_NAMES: Record<TabId, string> = {
+  arrange: "Arrange",
+  compare: "Compare",
+  duplicates: "Duplicates",
+  rename: "Rename",
+  folders: "Folders",
+  insights: "Insights",
+  log: "History",
+  settings: "Settings",
+};
 
 const INITIAL_RULE: ArrangeRule = {
   mode: "profession",
@@ -281,6 +291,14 @@ export default function App() {
   const [pending, setPending] = useState<Set<string>>(new Set());
   const [ignoredGroups, setIgnoredGroups] = useState<Set<string>>(new Set());
   const [hashProgress, setHashProgress] = useState<{ done: number; total: number } | null>(null);
+
+  /* ---- v2.6: comparing two folders --------------------------------- */
+  const [compareLeft, setCompareLeft] = useState("");
+  const [compareRight, setCompareRight] = useState("");
+  const [compareHashed, setCompareHashed] = useState(true);
+  const [compareReport, setCompareReport] = useState<CompareReport | null>(null);
+  const [comparePreview, setComparePreview] = useState<ComparePlan | null>(null);
+  const [compareBusy, setCompareBusy] = useState(false);
   const hashing = hashProgress !== null;
 
   const [renameOptions, setRenameOptions] = useState<RenameOptions>(DEFAULT_RENAME_OPTIONS);
@@ -1251,6 +1269,124 @@ export default function App() {
       endTask(task);
     }
   }, [beginTask, endTask, files, pending, pushLog, pushUndo, showToast, tauri]);
+
+  /* ---- v2.6: compare two folders ------------------------------------ */
+
+  /** Reads both sides and judges them. Never mutates anything. */
+  const handleCompare = useCallback(async () => {
+    if (!compareLeft || !compareRight) return;
+    if (compareLeft.toLowerCase() === compareRight.toLowerCase()) {
+      showToast("Pick two different folders to compare", "error");
+      return;
+    }
+    const task = beginTask(`Comparing ${baseName(compareLeft)} and ${baseName(compareRight)}`);
+    setCompareBusy(true);
+    try {
+      const [leftSide, rightSide] = await Promise.all([
+        scanFolder(compareLeft, true, compareHashed),
+        scanFolder(compareRight, true, compareHashed),
+      ]);
+      const report = compareFolders(leftSide.root, rightSide.root, leftSide.files, rightSide.files);
+      setCompareReport(report);
+      setComparePreview(null);
+      pushLog(
+        "duplicate",
+        `Compared ${baseName(leftSide.root)} with ${baseName(rightSide.root)}`,
+        report.headline,
+      );
+      showToast(report.headline);
+    } catch (error) {
+      pushLog("error", "Compare failed", String(error));
+      showToast("Could not read one of those folders", "error");
+    } finally {
+      setCompareBusy(false);
+      endTask(task);
+    }
+  }, [beginTask, compareHashed, compareLeft, compareRight, endTask, pushLog, showToast]);
+
+  /** Keep one side: one plan, one confirm, one undo. */
+  const handleCompareKeep = useCallback(
+    (side: CompareSide) => {
+      if (!compareReport) return;
+      setComparePreview(buildComparePlan(compareReport, side));
+    },
+    [compareReport],
+  );
+
+  const applyComparePlan = useCallback(async () => {
+    if (!comparePreview || comparePreview.removals.length === 0) {
+      setComparePreview(null);
+      return;
+    }
+    const plan = comparePreview;
+    const targets = plan.removals;
+    const paths = targets.map((file) => file.path);
+    const task = beginTask(`Recycling ${targets.length} file${targets.length === 1 ? "" : "s"}`);
+    try {
+      const snapshot = files;
+      const outcome = await deleteDuplicates(paths, plan.bytes);
+      const undoId = pushUndo(outcome.undo, {
+        reversible: !tauri,
+        note: tauri ? "Those files are in the Recycle Bin — Windows restores them from there." : undefined,
+      });
+      if (outcome.undo) {
+        rollbacks.current.set(outcome.undo.id, () => {
+          setFiles(snapshot);
+          setCompareReport(compareReport);
+        });
+        reverters.current.set(outcome.undo.id, async () => {
+          const restored = await restoreDeleted(paths);
+          setFiles(snapshot);
+          setCompareReport(compareReport);
+          return {
+            ok: restored.restored > 0,
+            detail: `${restored.restored} file${restored.restored === 1 ? "" : "s"} back from the Recycle Bin`,
+          };
+        });
+      }
+
+      const removed = new Set(targets.map((file) => file.id));
+      setFiles((prev) => prev.filter((file) => !removed.has(file.id)));
+      // The plan is spent: drop the pairs it resolved so the screen stays honest.
+      setCompareReport((prev) =>
+        prev
+          ? {
+              ...prev,
+              pairs: prev.pairs.filter((pair) => !removed.has(pair.left.id) && !removed.has(pair.right.id)),
+              headline: `${outcome.deleted} file${outcome.deleted === 1 ? "" : "s"} recycled from the ${
+                plan.side === "left" ? "right" : "left"
+              } side.`,
+            }
+          : prev,
+      );
+      setComparePreview(null);
+      pushLog(
+        "duplicate",
+        `Kept the ${plan.side} side`,
+        `${outcome.deleted} files recycled · ${humanBytes(outcome.freed)} freed`,
+        undoId,
+      );
+      showToast(`Recycled ${outcome.deleted} files — Ctrl+Z to undo`);
+    } catch (error) {
+      pushLog("error", "Compare delete failed", String(error));
+      showToast("Could not recycle those files", "error");
+    } finally {
+      endTask(task);
+    }
+  }, [beginTask, comparePreview, compareReport, deleteDuplicates, endTask, files, pushLog, pushUndo, showToast, tauri]);
+
+  const browseCompareSide = useCallback(
+    async (side: CompareSide) => {
+      const picked = await pickFolder(`Choose the ${side} folder to compare`);
+      if (!picked) {
+        if (!tauri) showToast("Folder picking needs the desktop app — this is the browser demo.");
+        return;
+      }
+      if (side === "left") setCompareLeft(picked);
+      else setCompareRight(picked);
+    },
+    [showToast, tauri],
+  );
 
   const handleRename = useCallback(async () => {
     const ready = renameRows.filter((r) => r.changed && !r.conflict && !r.error);
@@ -2361,6 +2497,39 @@ export default function App() {
               setActiveId(ids[0] ?? null);
               showToast(`“${cluster.label}” — ${ids.length} files selected`);
             }}
+          />
+        ) : null}
+
+        {tab === "compare" ? (
+          <CompareTab
+            root={root}
+            folders={folders}
+            left={compareLeft}
+            right={compareRight}
+            hashed={compareHashed}
+            busy={compareBusy}
+            report={compareReport}
+            analysable={Boolean(compareLeft && compareRight)}
+            plan={comparePreview}
+            onLeft={(path) => {
+              setCompareLeft(path);
+              setCompareReport(null);
+            }}
+            onRight={(path) => {
+              setCompareRight(path);
+              setCompareReport(null);
+            }}
+            onSwap={() => {
+              setCompareLeft(compareRight);
+              setCompareRight(compareLeft);
+              setCompareReport(null);
+            }}
+            onBrowse={(side) => void browseCompareSide(side)}
+            onHashed={setCompareHashed}
+            onCompare={() => void handleCompare()}
+            onKeep={handleCompareKeep}
+            onConfirm={() => void applyComparePlan()}
+            onCancelPlan={() => setComparePreview(null)}
           />
         ) : null}
 
