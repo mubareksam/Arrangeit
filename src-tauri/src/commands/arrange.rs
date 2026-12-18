@@ -5,6 +5,7 @@
 //! Dry-run returns the same shape, which keeps the JS side branch-free.
 
 use crate::model::{move_file, sanitize_segment, uniquify, AppFile, UndoOp, UndoRecord};
+use crate::paths;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 use std::fs;
@@ -53,7 +54,7 @@ pub async fn execute_arrange(
             continue;
         }
         let source = PathBuf::from(&item.file.path);
-        if !source.exists() {
+        if !paths::existing(&source) {
             failures += 1;
             continue;
         }
@@ -72,6 +73,15 @@ pub async fn execute_arrange(
         }
         let dest = uniquify(&dest_dir, &item.file.name);
 
+        // The target path comes from the webview. It was previewed from this same
+        // root, but it is still data: refuse anything that resolves outside, and
+        // refuse it before it reaches the undo record.
+        if !paths::is_inside(&root, &dest) {
+            failures += 1;
+            eprintln!("arrange: refusing a target outside the root: {}", dest.display());
+            continue;
+        }
+
         entries.push(format!("{}  →  {}\\", item.file.name, folder_label));
         undo_entries.push(format!("{}\\{}  ⟵  {}", folder_label, item.file.name, item.file.name));
         undo_ops.push(UndoOp {
@@ -83,12 +93,16 @@ pub async fn execute_arrange(
             continue;
         }
 
-        if !dest_dir.exists() {
-            fs::create_dir_all(&dest_dir).map_err(|e| format!("Cannot create {}: {e}", dest_dir.display()))?;
+        if !paths::existing(&dest_dir) {
+            paths::create_dir_all(&dest_dir).map_err(|e| format!("Cannot create {}: {e}", dest_dir.display()))?;
             created_dirs.insert(dest_dir.clone());
         }
 
-        let result = if copying { fs::copy(&source, &dest).map(|_| ()) } else { move_file(&source, &dest) };
+        let result = if copying {
+            fs::copy(paths::extended(&source), paths::extended(&dest)).map(|_| ())
+        } else {
+            move_file(&source, &dest)
+        };
         match result {
             Ok(()) => performed += 1,
             Err(error) => {
@@ -128,7 +142,7 @@ pub async fn execute_arrange(
 fn remove_if_empty(dir: &Path) {
     let empty = fs::read_dir(dir).map(|mut entries| entries.next().is_none()).unwrap_or(false);
     if empty {
-        let _ = fs::remove_dir(dir);
+        let _ = std::fs::remove_dir(paths::extended(dir));
     }
 }
 
@@ -143,7 +157,7 @@ fn prune_empty(dir: &Path, created: &mut BTreeSet<PathBuf>) {
         if !empty {
             break;
         }
-        if fs::remove_dir(&current).is_err() {
+        if std::fs::remove_dir(paths::extended(&current)).is_err() {
             break;
         }
         created.remove(&current);
@@ -170,14 +184,14 @@ pub async fn revert_files(ops: Vec<UndoOp>) -> Result<RevertOutcome, String> {
     for op in ops {
         let source = PathBuf::from(&op.to);
         let mut target = PathBuf::from(&op.from);
-        if !source.exists() {
+        if !paths::existing(&source) {
             failures += 1;
             continue;
         }
         if let Some(parent) = target.parent() {
-            let _ = fs::create_dir_all(parent);
+            let _ = paths::create_dir_all(parent);
         }
-        if target.exists() {
+        if paths::existing(&target) {
             let dir = target.parent().map(|p| p.to_path_buf()).unwrap_or_else(|| PathBuf::from("."));
             let name = target
                 .file_name()

@@ -6,7 +6,8 @@
  * plan the user confirms, executed as one undoable action.
  */
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useDialogFocus } from "../lib/useDialogFocus";
 import { Icon } from "./Icon";
 import { Badge } from "./ui";
 import type { EmptyFolder } from "../lib/organizer/empty";
@@ -29,6 +30,8 @@ export function EmptyReview({
   onRemove: (rels: string[]) => void;
 }) {
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  const sheetRef = useRef<HTMLDivElement | null>(null);
+  useDialogFocus(open, sheetRef, { onClose });
 
   // Every review starts with the suggestion checked — the safe default is the
   // one the user can un-tick, never a hidden one that removes things.
@@ -38,15 +41,6 @@ export function EmptyReview({
   }, [open, folders]);
 
   const chosen = useMemo(() => folders.filter((folder) => selected.has(folder.rel)), [folders, selected]);
-
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [open, onClose]);
 
   if (!open) return null;
 
@@ -61,6 +55,7 @@ export function EmptyReview({
   return (
     <div className="sheet-backdrop" onClick={onClose} role="presentation">
       <div
+        ref={sheetRef}
         className="emptyreview glass"
         role="dialog"
         aria-modal="true"

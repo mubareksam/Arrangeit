@@ -6,6 +6,7 @@
 //! Recycle Bin (rather than deleting it) keeps Ctrl+Z-style recovery possible from
 //! Explorer.
 
+use crate::paths;
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 
@@ -19,7 +20,7 @@ pub struct PruneOutcome {
 }
 
 fn is_empty_dir(path: &Path) -> bool {
-    match std::fs::read_dir(path) {
+    match std::fs::read_dir(paths::extended(path)) {
         Ok(mut entries) => entries.next().is_none(),
         Err(_) => false,
     }
@@ -48,7 +49,7 @@ pub async fn prune_empty_folders(
             continue;
         }
         let target = root_path.join(cleaned);
-        if !target.is_dir() {
+        if !paths::metadata(&target).map(|meta| meta.is_dir()).unwrap_or(false) {
             continue;
         }
         if !is_empty_dir(&target) {
@@ -59,8 +60,12 @@ pub async fn prune_empty_folders(
             outcome.removed.push(cleaned.to_string());
             continue;
         }
-        let binned = trash::delete(&target).is_ok();
-        let direct = !binned && std::fs::remove_dir(&target).is_ok();
+        // Safety: the candidate must still be inside the root after cleaning.
+        if !paths::is_inside(&root_path, &target) {
+            continue;
+        }
+        let binned = trash::delete(paths::extended(&target)).is_ok();
+        let direct = !binned && std::fs::remove_dir(paths::extended(&target)).is_ok();
         if binned || direct {
             outcome.removed.push(cleaned.to_string());
         } else {

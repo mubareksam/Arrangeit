@@ -7,10 +7,11 @@
 
 mod commands;
 mod model;
+mod paths;
 
 use commands::{
     apply_folder_style, compute_hashes, delete_duplicates, execute_arrange, image_signatures, inspect_file,
-    list_folders, move_folders, prune_empty_folders, refresh_shell, remember_launch_folder, rename_files, reset_folder_style, reveal_in_explorer,
+    list_folders, move_folders, paths_exist, prune_empty_folders, refresh_shell, remember_launch_folder, rename_files, reset_folder_style, reveal_in_explorer,
     scan_folder, startup_folder, toggle_desktop_ini, revert_files, write_text_file,
 };
 
@@ -41,6 +42,7 @@ pub fn run() {
             image_signatures,
             prune_empty_folders,
             move_folders,
+            paths_exist,
         ])
         .run(tauri::generate_context!())
         .expect("error while running ArrangeIt");

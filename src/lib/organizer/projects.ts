@@ -131,13 +131,22 @@ function normalizeStem(name: string): string {
     .trim();
 }
 
+/** Memoised bigrams: the same stems are compared again and again. */
+const BIGRAMS = new Map<string, Set<string>>();
+
+const bigramSet = (value: string): Set<string> => {
+  const cached = BIGRAMS.get(value);
+  if (cached) return cached;
+  const set = new Set<string>();
+  for (let i = 0; i < value.length - 1; i += 1) set.add(value.slice(i, i + 2));
+  if (BIGRAMS.size > 40_000) BIGRAMS.clear();
+  BIGRAMS.set(value, set);
+  return set;
+};
+
 /** Dice coefficient over character bigrams — the same idea as `engine.similarity`. */
 function similarity(a: string, b: string): number {
-  const bigrams = (value: string) => {
-    const set = new Set<string>();
-    for (let i = 0; i < value.length - 1; i += 1) set.add(value.slice(i, i + 2));
-    return set;
-  };
+  const bigrams = bigramSet;
   const A = bigrams(a);
   const B = bigrams(b);
   if (A.size === 0 || B.size === 0) return a === b ? 100 : 0;
@@ -223,12 +232,24 @@ export function detectProjects(files: AppFile[], root = "", options: ProjectOpti
       signals.push({ kind: "name", weight: 3, detail: `every file carries the word “${key}”` });
     }
 
+    // "Do the names differ only by suffix?" was answered by comparing every pair
+    // in the bucket, which on a large folder is hundreds of thousands of
+    // comparisons per bucket. A spread sample answers the same question: if half
+    // the names are near-identical, 32 of them will show it.
+    const SAMPLE = 32;
+    const sample: string[] = [];
+    if (stems.length <= SAMPLE) sample.push(...stems);
+    else {
+      const step = (stems.length - 1) / (SAMPLE - 1);
+      for (let i = 0; i < SAMPLE; i += 1) sample.push(stems[Math.round(i * step)]);
+    }
+
     let similarPairs = 0;
     let pairs = 0;
-    for (let i = 0; i < stems.length; i += 1) {
-      for (let j = i + 1; j < stems.length; j += 1) {
+    for (let i = 0; i < sample.length; i += 1) {
+      for (let j = i + 1; j < sample.length; j += 1) {
         pairs += 1;
-        if (similarity(stems[i], stems[j]) >= 60) similarPairs += 1;
+        if (similarity(sample[i], sample[j]) >= 60) similarPairs += 1;
       }
     }
     if (pairs > 0 && similarPairs / pairs >= 0.5) {

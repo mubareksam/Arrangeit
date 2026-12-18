@@ -11,6 +11,7 @@
 //! Rayon drives the parallel loops; every command stays off the UI thread.
 
 use crate::model::{ext_of, kind_for_ext, AppFile};
+use crate::paths;
 use rayon::prelude::*;
 use serde::Serialize;
 use tauri::Emitter;
@@ -193,7 +194,7 @@ pub fn is_metadata_name(name: &str) -> bool {
 
 /// Cheap pass: metadata only, nothing opened.
 fn build_file(path: &PathBuf) -> Option<AppFile> {
-    let meta = path.metadata().ok()?;
+    let meta = paths::metadata(path).ok()?;
     if !meta.is_file() {
         return None;
     }
@@ -235,17 +236,20 @@ pub async fn scan_folder(
     hash: bool,
 ) -> Result<ScanResult, String> {
     let root = PathBuf::from(&path);
-    if !root.exists() {
+    if !paths::existing(&root) {
         return Err(format!("Folder not found: {path}"));
     }
-    if !root.is_dir() {
+    if !paths::metadata(&root).map(|meta| meta.is_dir()).unwrap_or(false) {
         return Err(format!("Not a folder: {path}"));
     }
 
     let max_depth = if recursive { usize::MAX } else { 1 };
 
     // ---- indexing: names only, no metadata, no file opened -----------------
-    let walker = WalkDir::new(&root)
+    // Walk the verbatim form so folders past MAX_PATH are read like any other,
+    // but keep `root` itself for display: the UI must never show `\\?\`.
+    let walk_root = paths::extended(&root);
+    let walker = WalkDir::new(&walk_root)
         .max_depth(max_depth)
         .follow_links(false)
         .into_iter()
@@ -260,7 +264,7 @@ pub async fn scan_folder(
             continue;
         }
         if entry.file_type().is_dir() {
-            if let Ok(rel) = entry.path().strip_prefix(&root) {
+            if let Ok(rel) = entry.path().strip_prefix(&walk_root) {
                 dirs.push(rel.to_string_lossy().replace('\\', "/"));
             }
             continue;
@@ -271,7 +275,13 @@ pub async fn scan_folder(
         if is_metadata_name(&entry.file_name().to_string_lossy()) {
             continue;
         }
-        paths.push(entry.into_path());
+        // Re-anchor under the clean root: the walker's paths carry `\\?\`,
+        // and that must not reach the UI (or the undo records).
+        let relative = entry.path().strip_prefix(&walk_root).map(|rel| rel.to_path_buf());
+        paths.push(match relative {
+            Ok(rel) => root.join(rel),
+            Err(_) => entry.into_path(),
+        });
         indexed += 1;
         if indexed % 500 == 0 {
             let _ = app.emit(

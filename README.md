@@ -11,19 +11,106 @@ Built with **Rust + Tauri 2** for the filesystem work and **React + TypeScript**
   <img src="./docs/brand/lockup-light.png" width="158" align="right" alt="ArrangeIt" />
 </picture>
 
-> ### ⬇ [Download ArrangeIt 2.5.0 for Windows (x64)](https://github.com/mubareksam/Arrangeit/releases/download/v2.5.0/ArrangeIt_2.5.0_x64-setup.exe)
-> Run `ArrangeIt_2.5.0_x64-setup.exe` — no Rust, Node or other tooling required.
+> ### ⬇ [Download ArrangeIt 2.6.0 for Windows (x64)](https://github.com/mubareksam/Arrangeit/releases/download/v2.6.0/ArrangeIt_2.6.0_x64-setup.exe)
+> Run `ArrangeIt_2.6.0_x64-setup.exe` — no Rust, Node or other tooling required.
 > Already on an older version? Just run it: the installer upgrades in place (same app id +
 > install folder), so you never end up with two copies.
 > The build is unsigned, so SmartScreen may ask for **More info → Run anyway**.
 
 ```
  ┌───────────────┬────────────────────────────────────────────┬────────────────┐
- │  Files        │  Arrange · Duplicates · Rename · Styles    │  Preview       │
+ │  Files        │  Arrange · Compare · Duplicates · Rename   │  Preview       │
  │  virtualised  │  Insights · History · Settings             │  on demand     │
  └───────────────┴────────────────────────────────────────────┴────────────────┘
     Ctrl+K opens the command palette from anywhere.
 ```
+
+## What's new in 2.6.0 — it cannot go blank any more, and it can compare two folders
+
+2.5.0 made the app explain itself. 2.6.0 makes it stay on its feet, and adds the
+question a duplicate checker cannot answer: *are these two folders the same
+thing?*
+
+**The blank panel is gone, in three different ways.** It was never a drawing bug.
+`similarityBuckets` in the planner compared every file with every file already in
+every name bucket: a 2 000-file folder spent nine seconds inside one synchronous
+call, a 20 000-file folder never finished. That work ran during render, so the
+first paint never happened and the window looked empty; switching tabs "fixed" it
+because by then the maths was done.
+
+- **The maths is no longer quadratic.** Files are blocked by evidence — a shared
+  word or prefix, the same pixel frame, a length within a few seconds, the same
+  size and name — and grouped with union-find. Name clustering and related-file
+  detection got the same treatment. 20 000 files, whole analysis: **1.1 s**, of
+  which the name clustering is 76 ms. A 2 000-file folder that used to freeze for
+  9 085 ms now finishes in about 40 ms.
+- **It is off the render path.** `useAnalysis` computes one frame after paint and
+  keeps the previous result on screen while a new one is worked out, with a small
+  *analysing…* chip. A panel can no longer be empty because the computer is busy.
+- **And if a panel still fails, it says so.** Every tab renders inside a
+  `PanelBoundary`: the failing panel shows the error message, *Try again*, *Copy
+  details*, and writes a line to History. The file list, preview and everything
+  else keep working. A blank window is no longer a possible failure mode.
+- **A CI gate stops it coming back.** The installer job now depends on a quality
+  job that runs the type check, 72 tests, and `npm run perf` — a separate gate
+  that measures tree building, project detection, naming, duplicate clustering and
+  insights at 2 000 and 20 000 synthetic files, prints the table it judged, and
+  fails the build if any step goes over budget.
+
+**Compare two folders.** Pick any two: a backup against the original, a download
+against a project, two drives that are supposed to be copies.
+
+- **Folders, judged by content rather than by name:** *mirror* (the same files
+  folder for folder), *same content, moved* (`Photos/2019` vs `Photos/Holiday`),
+  *holds more* / *holds less*, and which folders exist on only one side.
+- **Files, with the evidence:** *identical* (same content hash), *same content,
+  different bytes* (same name and size — one was re-saved), *probable copy* with
+  the reasons spelled out (names 94 % alike, lengths within 1 s, same frame), and
+  **name clashes** — the same name on both sides holding *different* files. That is
+  the case a sync silently gets wrong, so it is never in the plan and always at the
+  top.
+- **Keep left / keep right as one plan**, previewed, recycling only the losing
+  side, undone with Ctrl+Z. Name clashes are counted and left alone.
+
+**Durability.**
+
+- **History survives a restart.** The last 50 actions are written to storage as
+  they happen. On the next start each one is re-checked against the disk: an action
+  whose files have moved stays in History as a record and explains why it cannot be
+  undone, rather than offering an undo that half-works.
+- **A journal around every run.** The plan is written down before it touches the
+  disk and closed when it reports back. A journal entry found at startup means the
+  app died mid-run — so the next start says so, offers a rescan, and does not
+  pretend the list on screen matches the disk.
+- **Long paths.** Windows refuses paths past 260 characters unless the app asks
+  with the `\\?\` form. Every filesystem call — scan, move, copy, rename, prune,
+  folder moves — now goes through a `paths` module that extends the path for the OS
+  and strips the prefix again before anything reaches the UI. It also refuses
+  targets that resolve outside the root, and refuses them before they enter an undo
+  record.
+- **Folders you have been in, folders to leave alone.** Recent folders are
+  remembered (Compare can pick yesterday's in one click, Settings can forget one),
+  and an exclude list keeps a folder out of every plan while its files stay visible
+  — with a count in the Arrange footer, so nothing disappears quietly.
+- **Honest about limits.** The 100 000-file scan cap used to truncate silently.
+  Now it raises a banner that says what happened and offers *Scan a subfolder*.
+
+**Craft.**
+
+- **Keyboard.** Dialogs trap Tab and Shift+Tab, close on Escape, and give focus
+  back to where it was. Toasts are announced with `aria-live`.
+- **Contrast.** The Paper theme's secondary text, accent and success green were
+  below 4.5:1 on their own background (3.29, 4.17, 4.43); they now measure 4.99,
+  5.5 and 5.46. Dusk, Midnight and Amber already passed and were left alone.
+- **Tests.** 72 frontend tests (`npm test`) — the planners, the comparison engine,
+  durability, and the Compare screen driven through jsdom the way a person uses it
+  — plus Rust tests for path safety and long paths, and the analysis performance
+  gate (`npm run perf`).
+- **One release command.** `npm run release 2.6.0` owns the version string. It
+  writes `package.json`, `Cargo.toml`, `tauri.conf.json`, the About dialog *and* the
+  workflow's `tag_name`, refuses to continue when they disagree, refuses to go
+  backwards, then runs the type check, the tests and the bundle. The bug that put
+  the 2.5.0 installer on the 2.4.0 release page cannot repeat.
 
 ## What's new in 2.5.0 — everything is customisable, and it can tell you why
 
@@ -507,6 +594,7 @@ warm white on a frosted violet tile, one light sweep, a diagonal sheen, nothing 
 | Feature | What it does |
 | --- | --- |
 | **Auto-arrange** | Buckets files by **date** (year/month/day), **type**, **size** range, **name** (A–F…), **extension**, or **similarity** (fuzzy name clustering). Move or copy, with dry-run by default and an undo record per run. |
+| **Compare** | Two folders side by side: folder verdicts by **content** (mirror · same content moved · holds more/less), file verdicts with evidence (*identical*, *same content different bytes*, *probable copy* with reasons, **name clashes** where both sides hold different files), and **keep left / keep right** as one previewed, undoable plan. Clashes are never in the plan. |
 | **Duplicate finder** | SHA-256 byte-identical groups, plus near-duplicates: audio matched on duration, images on pixel dimensions, **perceptual dHash for visually similar pictures**, and fuzzy name matching. Stat strip + size/cross-folder/media filters. Keeper strategies (best quality · newest · oldest · largest · shortest path), thumbnail compare with the keeper ringed green, ignore list, *one per folder*, CSV report, Recycle Bin + undo. |
 | **Batch rename** | Token patterns (`{name} {ext} {counter} {date} {kind} {size} {folder}`), find/replace, case modes, sequence padding, live conflict detection, two-phase commit so `a ↔ b` swaps are safe. |
 | **Folder styles** | 25 glyphs × 20 colours × 16 presets, for **any** directory (not just subfolders of the scan root). Generates a real 16/32/48/256 px `.ico`, writes a quoted `IconResource` `desktop.ini`, applies `attrib +r/+s/+h`, flushes the shell cache with `ie4uinit -show`. Re-applying clears old attributes first, and **Remove style** restores the default look. *Auto-style* picks a look from the dominant file type. |
@@ -517,7 +605,8 @@ warm white on a frosted violet tile, one light sweep, a diagonal sheen, nothing 
 | **Preview** | Real previews via Tauri's asset protocol: image thumbnails, inline video playback, audio playback with a waveform decoded from the actual file, plus text previews, metadata and the planned destination. |
 | **Themes** | Dusk, Midnight, Amber and Paper, persisted per machine. Every theme is a glass recipe: translucent surfaces, aurora mesh, film grain. |
 | **Command palette** | `Ctrl+K` — every action, tab, theme and folder in one fuzzy search. |
-| **Undo & export** | Every run records a reversible op; undo moves files back on disk. Arrange and rename plans export to CSV. |
+| **Undo & export** | Every run records a reversible op; undo moves files back on disk. History persists across restarts and is re-checked against the disk before an undo is offered. Arrange and rename plans export to CSV. |
+| **Durability** | A journal is written before a run touches the disk and closed after it, so an interrupted run is reported at the next start instead of being forgotten. Long paths (past `MAX_PATH`) work through scan, move, rename, prune and style. Recent folders are remembered; an exclude list keeps a folder out of every plan while its files stay visible. |
 
 ## Quick start (from source)
 
@@ -593,6 +682,8 @@ Rust commands exposed to the frontend:
 | `/` | Focus the file search |
 | `Ctrl/⌘ + click` | Multi-select files |
 
+Dialogs trap Tab and Shift+Tab, close on `Escape`, and return focus to where it was. Toasts are announced to screen readers.
+
 ## Notes on previews and styles
 
 - Previews use the **asset protocol**, enabled in `tauri.conf.json` with a permissive scope.
@@ -608,7 +699,7 @@ Rust commands exposed to the frontend:
 
 ## Status
 
-The frontend is complete and builds with `npm run build`. The native layer implements all fourteen commands; compiling requires a Rust toolchain, which is why CI-friendly `npm` builds never touch `src-tauri`. Installers are produced by GitHub Actions on `windows-latest` and published to Releases.
+The frontend is complete and builds with `npm run build`; 72 Vitest tests cover the planners, the comparison engine and durability, and the Rust side has unit tests for path safety and long paths. The native layer implements all fifteen commands; compiling requires a Rust toolchain, which is why CI-friendly `npm` builds never touch `src-tauri`. Installers are produced by GitHub Actions on `windows-latest` and published to Releases.
 
 See [`CREATION_GUIDE.md`](./CREATION_GUIDE.md) to rebuild this project from scratch, and [`CREATE_REPO.md`](./CREATE_REPO.md) to publish it.
 

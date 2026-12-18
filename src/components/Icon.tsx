@@ -43,7 +43,8 @@ export type IconName =
   | "link"
   | "shield"
   | "tag"
-  | "eye";
+  | "eye"
+  | "compare";
 
 const S: Record<IconName, ReactNode> = {
   shield: <path d="M12 3l7 3v5.2c0 4.3-2.9 7.6-7 9-4.1-1.4-7-4.7-7-9V6z" />,
@@ -51,6 +52,13 @@ const S: Record<IconName, ReactNode> = {
     <>
       <path d="M2.5 12S6 5.8 12 5.8 21.5 12 21.5 12 18 18.2 12 18.2 2.5 12 2.5 12z" />
       <circle cx="12" cy="12" r="3.1" />
+    </>
+  ),
+  compare: (
+    <>
+      <rect x="3" y="4.5" width="7.5" height="15" rx="1.6" />
+      <rect x="13.5" y="4.5" width="7.5" height="15" rx="1.6" />
+      <path d="M9 12h6M12 9l3 3-3 3" />
     </>
   ),
   tag: (
