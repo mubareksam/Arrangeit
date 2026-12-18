@@ -13,8 +13,34 @@ permissions:
   contents: write
 
 jobs:
+  # Fast gate: the planner tests and the 20 000-file performance budget. The
+  # installer job depends on it, so a release cannot be published from code that
+  # freezes the window or breaks a planner.
+  quality:
+    name: Tests and performance gate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - run: npm ci
+
+      - name: Type check
+        run: npx tsc --noEmit
+
+      - name: Planner tests (incl. 20k-file budget)
+        run: npx vitest run
+
+      - name: Bundle
+        run: npx vite build
+
   build:
     name: Build ArrangeIt (x64)
+    needs: quality
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4

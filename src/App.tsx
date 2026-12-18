@@ -4,6 +4,26 @@ import { CommandPalette, type Command } from "./components/CommandPalette";
 import { FileList, type FolderRow } from "./components/FileList";
 import { PreviewPane } from "./components/PreviewPane";
 import { TABS, THEMES, TopBar, type TabId } from "./components/TopBar";
+
+/** The scanner stops here so a runaway folder cannot exhaust memory. */
+const SCAN_LIMIT = 100_000;
+
+/** Stable empty result: a fresh array every render would re-trigger memos. */
+const EMPTY_GROUPS: DuplicateGroup[] = [];
+const EMPTY_INSIGHTS: Insight[] = [];
+
+/** Human names for the panel boundary: "Duplicates could not be drawn". */
+const PANEL_NAMES: Record<TabId, string> = {
+  arrange: "Arrange",
+  duplicates: "Duplicates",
+  rename: "Rename",
+  folders: "Folders",
+  insights: "Insights",
+  log: "History",
+  settings: "Settings",
+};
+import { PanelBoundary } from "./components/PanelBoundary";
+import { useAnalysis } from "./lib/useAnalysis";
 import { ArrangeTab, type ArrangePreset } from "./components/tabs/ArrangeTab";
 import { DuplicatesTab } from "./components/tabs/DuplicatesTab";
 import { FoldersTab } from "./components/tabs/FoldersTab";
@@ -253,6 +273,8 @@ export default function App() {
   const [dupFilter, setDupFilter] = useState<DuplicateFilter>(DEFAULT_DUPLICATE_FILTER);
   const [keeperStrategy, setKeeperStrategy] = useState<KeeperStrategy>("best");
   const [scanned, setScanned] = useState(!tauri);
+  /** True when the scanner hit `SCAN_LIMIT` and some files are not shown. */
+  const [scanTruncated, setScanTruncated] = useState(false);
   const [scannedAt, setScannedAt] = useState<string | null>(null);
   const [visualGroups, setVisualGroups] = useState<DuplicateGroup[]>([]);
   const [keepers, setKeepers] = useState<Record<string, string>>({});
@@ -357,6 +379,20 @@ export default function App() {
       [{ id: uid("log"), at: new Date().toISOString(), kind, message, detail, actionId }, ...prev].slice(0, 250),
     );
   }, []);
+
+  /**
+   * A tab failed to render and the boundary caught it. Clear the "busy" flags —
+   * a panel that died mid-scan would otherwise leave the header spinning — and
+   * write the failure to History, where the user will look first.
+   */
+  const handlePanelRecover = useCallback(() => {
+    // Background work may have been what failed; drop the task chips so the
+    // status bar does not keep spinning for something that is not running.
+    setTasks([]);
+    setPlanBusy(null);
+    setHashProgress(null);
+    pushLog("error", "A panel failed to draw", "Caught by the panel boundary — your files were not touched.");
+  }, [pushLog]);
 
   /** Records an action in History. Returns its id so the log line can point at it. */
   const pushUndo = useCallback((record: UndoRecord | null, extra?: Partial<UndoRecord>) => {
@@ -547,12 +583,20 @@ export default function App() {
         }
 
         const bytes = result.files.reduce((sum, f) => sum + f.size, 0);
+        setScanTruncated(result.truncated);
         pushLog(
           "scan",
           `Scanned ${baseName(result.root) || result.root}`,
-          `${result.files.length} files · ${humanBytes(bytes)} · ${result.elapsedMs} ms${result.truncated ? " · truncated" : ""}`,
+          `${result.files.length} files · ${humanBytes(bytes)} · ${result.elapsedMs} ms${
+            result.truncated ? ` · stopped at the ${SCAN_LIMIT.toLocaleString()} file limit` : ""
+          }`,
         );
-        if (!silent) showToast(`Found ${result.files.length} files in ${result.elapsedMs} ms`);
+        if (result.truncated) {
+          // Say it out loud: "everything was checked" would be a lie here.
+          showToast(`Showing the first ${result.files.length.toLocaleString()} files — scan a subfolder for the rest`, "error");
+        } else if (!silent) {
+          showToast(`Found ${result.files.length} files in ${result.elapsedMs} ms`);
+        }
       } catch (error) {
         pushLog("error", "Scan failed", String(error));
         showToast("Could not read that folder", "error");
@@ -818,7 +862,17 @@ export default function App() {
     }
   }, [beginTask, endTask, housePlan, pushLog, pushUndo, root, rule.dryRun, scanInto, showToast]);
 
-  const baseGroups = useMemo(() => (scanned ? findDuplicates(files, dupOptions) : []), [files, dupOptions, scanned]);
+  /**
+   * Duplicate detection runs off the render path. On a big folder it is the
+   * slowest thing the app does besides insights, and doing it during render is
+   * what made the window freeze (and look blank) right after a scan.
+   */
+  const groupAnalysis = useAnalysis<DuplicateGroup[]>(
+    () => (scanned ? findDuplicates(files, dupOptions) : []),
+    [files, dupOptions, scanned],
+    EMPTY_GROUPS,
+  );
+  const baseGroups = groupAnalysis.value;
   const duplicateGroups = useMemo(() => {
     if (!dupOptions.byVisual || visualGroups.length === 0) return baseGroups;
     const seen = new Set(baseGroups.flatMap((group) => group.files.map((file) => file.path)));
@@ -862,31 +916,43 @@ export default function App() {
   /** Scattered clusters — the ones the insight and the Arrange preview share. */
   const scattered = useMemo(() => scatteredProjects(projects), [projects]);
 
-  const insights: Insight[] = useMemo(() => {
-    const built = buildInsights(
-      files,
-      allFolders.map((f) => ({ name: f.name, files: f.files, bytes: f.bytes })),
-      duplicateGroups,
-      styledFolderNames,
-      {
-        empties: emptyReport,
-        projects,
-        protections: userProtections,
-        templates: settings.templates
-          .filter((template) => template.source === "learned")
-          .map((template) => ({ name: template.name, confidence: template.confidence, levels: template.levels })),
-        templateThreshold: settings.learning.templateThreshold,
-      },
-    );
-    const now = Date.now();
-    return built.filter((insight) => {
-      if (settings.insights.disabled.includes(insight.kind)) return false;
-      const hiddenUntil = settings.insights.dismissed[insight.id];
-      if (!hiddenUntil) return true;
-      const until = Date.parse(hiddenUntil);
-      return !Number.isFinite(until) || until < now;
-    });
-  }, [allFolders, duplicateGroups, emptyReport, files, projects, settings, styledFolderNames, userProtections]);
+  /**
+   * Insights wait for the first paint instead of blocking it, and keep the
+   * previous result visible while a new one is worked out — the panel shows an
+   * "analysing…" chip rather than emptying itself.
+   */
+  const insightAnalysis = useAnalysis<Insight[]>(
+    () => {
+      const built = buildInsights(
+        files,
+        allFolders.map((f) => ({ name: f.name, files: f.files, bytes: f.bytes })),
+        duplicateGroups,
+        styledFolderNames,
+        {
+          empties: emptyReport,
+          projects,
+          protections: userProtections,
+          templates: settings.templates
+            .filter((template) => template.source === "learned")
+            .map((template) => ({ name: template.name, confidence: template.confidence, levels: template.levels })),
+          templateThreshold: settings.learning.templateThreshold,
+        },
+      );
+      const now = Date.now();
+      return built.filter((insight) => {
+        if (settings.insights.disabled.includes(insight.kind)) return false;
+        const hiddenUntil = settings.insights.dismissed[insight.id];
+        if (!hiddenUntil) return true;
+        const until = Date.parse(hiddenUntil);
+        return !Number.isFinite(until) || until < now;
+      });
+    },
+    [allFolders, duplicateGroups, emptyReport, files, projects, settings, styledFolderNames, userProtections],
+    EMPTY_INSIGHTS,
+  );
+  const insights = insightAnalysis.value;
+  /** Something is being recomputed in the background — show it, do not blank it. */
+  const analysing = insightAnalysis.stale || groupAnalysis.stale;
 
   // Default style entries for every discovered folder.
   useEffect(() => {
@@ -2201,6 +2267,29 @@ export default function App() {
 
       {scanProgress ? <ScanRail progress={scanProgress} /> : null}
 
+      {scanTruncated ? (
+        <div className="banner warn" role="alert">
+          <Icon name="alert" size={13} />
+          <span>
+            This folder has more than {SCAN_LIMIT.toLocaleString()} files, so ArrangeIt stopped counting. Everything
+            below is real — there is simply more of it. Scan a subfolder to work through the rest.
+          </span>
+          <span className="spacer" />
+          <button className="btn sm" type="button" onClick={() => void chooseFolder()}>
+            <Icon name="folder" size={11} />
+            Scan a subfolder
+          </button>
+          <button
+            className="btn sm ghost"
+            type="button"
+            onClick={() => setScanTruncated(false)}
+            title="Hide this notice; it comes back on the next scan"
+          >
+            Dismiss
+          </button>
+        </div>
+      ) : null}
+
       <div className="workspace">
         <section className="panel" aria-label="Files">
           <FileList
@@ -2232,6 +2321,13 @@ export default function App() {
           />
         </section>
 
+        {/*
+          Every tab renders inside its own boundary. Before this, one thrown
+          value while planning — a huge folder, an unexpected file — unmounted
+          the whole tree and left the window blank. Now the failing tab explains
+          itself and everything else keeps working.
+        */}
+        <PanelBoundary key={tab} name={PANEL_NAMES[tab]} onRecover={handlePanelRecover}>
         {tab === "arrange" ? (
           <ArrangeTab
             rule={rule}
@@ -2392,6 +2488,7 @@ export default function App() {
             onDismiss={dismissInsight}
             busy={busy || hashing}
             planBusy={planBusy}
+            analysing={analysing}
           />
         ) : null}
 
@@ -2425,6 +2522,8 @@ export default function App() {
           />
         ) : null}
 
+        </PanelBoundary>
+
         <PreviewPane
           file={activeFile}
           targetFolder={activeTarget}
@@ -2445,7 +2544,17 @@ export default function App() {
         <span className="sep" />
         <span className="mono">{rule.mode}</span>
         <span className="sep" />
-        <span>{insights.length} suggestions</span>
+        <span>
+          {insights.length} suggestions
+          {analysing ? (
+            <>
+              {" · "}
+              <span className="analyse-chip" role="status" aria-live="polite">
+                analysing…
+              </span>
+            </>
+          ) : null}
+        </span>
         <span className="spacer" />
 
         {tasks.map((task) => (
