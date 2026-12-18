@@ -20,8 +20,8 @@
     "release:verify": "node scripts/release.mjs --verify"
   },
   "dependencies": {
-    "@tauri-apps/api": "^2.1.1",
-    "@tauri-apps/plugin-dialog": "^2.2.0",
+    "@tauri-apps/api": "^2.13.0",
+    "@tauri-apps/plugin-dialog": "^2.9.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1"
   },
