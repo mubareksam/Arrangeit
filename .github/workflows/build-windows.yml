@@ -11,6 +11,7 @@ on:
 
 permissions:
   contents: write
+  pull-requests: write
 
 jobs:
   # Fast gate: the planner tests and the 20 000-file performance budget. The
@@ -108,6 +109,9 @@ jobs:
             $picked += $lines | Select-String -Pattern 'Error:','error\[E\d+\]' | ForEach-Object { $_.Line.Trim() }
             $picked | Select-Object -Unique -First 10 | ForEach-Object {
               Write-Host ("::error::" + ($_ -replace '[\r\n]', ' '))
+            }
+            $lines | Where-Object { $_.Trim() -ne '' } | Select-Object -Last 12 | ForEach-Object {
+              Write-Host ("::error::tail: " + ($_ -replace '[\r\n]', ' '))
             }
             exit $code
           }
