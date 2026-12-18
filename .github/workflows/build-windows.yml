@@ -98,10 +98,14 @@ jobs:
           $code = $LASTEXITCODE
           if ($code -ne 0) {
             # The raw log is not always reachable from the API, the annotation is.
+            # Both the failing tests and the tail of the log, because a Tauri
+            # build-script error only explains itself in the last few lines.
             Get-Content cargo-test.log |
-              Select-String -Pattern '^error(\[E\d+\])?:','panicked at','^test .* FAILED','assertion','left:','right:' |
-              Select-Object -First 14 |
+              Select-String -Pattern '^error(\[E\d+\])?:','panicked at','^test .* FAILED','assertion','left:','right:','^\s*--- stderr','Error','error:' |
+              Select-Object -First 20 |
               ForEach-Object { Write-Host "::error::$($_.Line.Trim())" }
+            Get-Content cargo-test.log | Select-Object -Last 25 |
+              ForEach-Object { Write-Host "::error::tail $($_.Trim())" }
             exit $code
           }
 
