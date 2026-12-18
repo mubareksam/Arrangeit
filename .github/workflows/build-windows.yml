@@ -83,6 +83,13 @@ jobs:
       - name: Install frontend dependencies
         run: npm ci
 
+      # `cargo test` runs the Tauri build script, which validates `frontendDist`
+      # (`../dist`) before Rust compiles at all. A fresh checkout has no `dist`,
+      # so the bundle has to exist first — otherwise the tests fail for a reason
+      # that has nothing to do with the tests.
+      - name: Bundle the frontend
+        run: npm run build
+
       - name: Rust tests (path safety, long paths, model)
         shell: pwsh
         run: |
