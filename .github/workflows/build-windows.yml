@@ -97,26 +97,19 @@ jobs:
             Tee-Object -FilePath cargo-test.log | Out-Host
           $code = $LASTEXITCODE
           if ($code -ne 0) {
-            # The raw log is not always reachable from the API, the annotation is.
-            # Both the failing tests and the tail of the log, because a Tauri
-            # build-script error only explains itself in the last few lines.
-            Get-Content cargo-test.log |
-              Select-String -Pattern '^error(\[E\d+\])?:','panicked at','^test .* FAILED','assertion','left:','right:','^\s*--- stderr','Error','error:' |
-              Select-Object -First 20 |
-              ForEach-Object { Write-Host "::error::$($_.Line.Trim())" }
-            # The stderr of the failing build script is printed *before* the
-            # summary line, so annotate the window around it rather than the tail.
+            # The raw log is not reachable from the API on this runner, so the
+            # interesting lines are lifted into annotations: the failing tests,
+            # and the stderr block a failing Tauri build script writes.
             $lines = Get-Content cargo-test.log
-            $hit = ($lines | Select-String -Pattern 'failed to run custom build command' -SimpleMatch |
-              Select-Object -First 1).LineNumber
-            if ($hit) {
-              $from = [Math]::Max(0, $hit - 4)
-              $to = [Math]::Min($lines.Count - 1, $hit + 40)
-              $lines[$from..$to] | Where-Object { $_.Trim() -ne '' } |
-                ForEach-Object { Write-Host "::error::$($_.Trim())" }
+            $picked = @()
+            $picked += $lines | Select-String -Pattern '^test .* FAILED','panicked at','assertion' | ForEach-Object { $_.Line.Trim() }
+            $at = ($lines | Select-String -Pattern '--- stderr' -SimpleMatch | Select-Object -First 1).LineNumber
+            if ($at) { $picked += ($lines[$at..([Math]::Min($lines.Count - 1, $at + 8))] | Where-Object { $_.Trim() -ne '' }) }
+            $picked += $lines | Select-String -Pattern 'Error:','error\[E\d+\]' | ForEach-Object { $_.Line.Trim() }
+            $picked | Select-Object -Unique -First 10 | ForEach-Object {
+              Write-Host ("::error::" + ($_ -replace '[\r\n]', ' '))
             }
             Write-Host "dist present: $(Test-Path dist)"
-            Get-ChildItem dist -ErrorAction SilentlyContinue | Select-Object -First 3 Name | Out-String | Write-Host
             exit $code
           }
 
