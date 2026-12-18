@@ -32,8 +32,20 @@ jobs:
       - name: Type check
         run: npx tsc --noEmit
 
+      # package.json, Cargo.toml, tauri.conf.json, the About sheet and the
+      # workflow's own tag must agree — this is what made the 2.5.0 installer
+      # land on the 2.4.0 release page.
+      - name: Version consistency
+        run: npm run release:verify
+
       - name: Planner tests (incl. 20k-file budget)
         run: npx vitest run 2>&1 | tee vitest.log
+
+      # The whole analysis pipeline, measured: tree, projects, naming, duplicate
+      # clusters, insights. This is the gate that would have caught 2.5's
+      # quadratic freeze, and it prints the table whether it passes or fails.
+      - name: Analysis performance gate (20 000 files)
+        run: npm run perf 2>&1 | tee perf.log
 
       # The log download is not always reachable; an annotation always is, so a
       # failing test names itself in the pull request instead of hiding in a zip.
@@ -41,7 +53,7 @@ jobs:
         if: failure()
         shell: bash
         run: |
-          grep -E "FAIL |AssertionError|Error:|→" vitest.log | head -30 | while IFS= read -r line; do
+          grep -E "FAIL|over budget|AssertionError|Error:|→" vitest.log perf.log 2>/dev/null | head -30 | while IFS= read -r line; do
             echo "::error::${line}"
           done
 

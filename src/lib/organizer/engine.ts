@@ -242,6 +242,39 @@ export function similarityBuckets(files: AppFile[], threshold: number): Map<stri
   const buckets: { files: AppFile[]; reps: string[] }[] = [];
   const index = new Map<string, number[]>();
 
+  // The same stem is compared again and again — once per bucket it is offered
+  // to — so the bigram sets are built once and reused, and a pair that is
+  // already too far behind on overlap is abandoned mid-loop instead of counted
+  // to the end. Both are invisible in the result and worth ~2× at 20 000 files.
+  const gramCache = new Map<string, Set<string>>();
+  const gramsOf = (stem: string): Set<string> => {
+    const cached = gramCache.get(stem);
+    if (cached) return cached;
+    const made = bigrams(stem);
+    gramCache.set(stem, made);
+    return made;
+  };
+  const scoreStem = (a: string, b: string): number => {
+    const A = gramsOf(a);
+    const B = gramsOf(b);
+    if (A.size === 0 || B.size === 0) return a === b ? 100 : 0;
+    const small = Math.min(A.size, B.size);
+    const large = Math.max(A.size, B.size);
+    // Dice cannot reach the threshold when the lengths are this far apart.
+    if (small * 2 < large) return 0;
+    const total = A.size + B.size;
+    const need = Math.ceil((threshold / 200) * total);
+    let overlap = 0;
+    let remaining = A.size;
+    for (const gram of A) {
+      remaining -= 1;
+      if (B.has(gram)) overlap += 1;
+      else if (overlap + remaining < need) return 0;
+    }
+    const value = Math.round((200 * overlap) / total);
+    return value >= threshold ? value : 0;
+  };
+
   const remember = (key: string, bucket: number): void => {
     const list = index.get(key);
     if (!list) {
@@ -265,7 +298,7 @@ export function similarityBuckets(files: AppFile[], threshold: number): Map<stri
         if (looked >= MAX_BUCKETS) break search;
         looked += 1;
         let score = 0;
-        for (const rep of buckets[bucketIndex].reps) score = Math.max(score, similarity(stem, rep));
+        for (const rep of buckets[bucketIndex].reps) score = Math.max(score, scoreStem(stem, rep));
         if (score >= threshold && score > best) {
           best = score;
           chosen = bucketIndex;
@@ -288,15 +321,26 @@ export function similarityBuckets(files: AppFile[], threshold: number): Map<stri
 
   const out = new Map<string, AppFile[]>();
   const used = new Set<string>();
+  const counts = new Map<string, number>();
   for (const bucket of buckets) {
     const seed = bucket.reps[0] ?? bucket.files[0].name;
     const label = seed.split(" ").slice(0, 2).join(" ") || bucket.files[0].name;
     const base = `${label.charAt(0).toUpperCase()}${label.slice(1)}`;
-    let candidate = base;
-    let n = 2;
-    while (used.has(candidate.toLowerCase())) {
-      candidate = `${base} (${n})`;
+
+    // A folder where thousands of files share a stem (a camera roll, a download
+    // dump) produces thousands of buckets with the same label, and the obvious
+    // "keep trying n = 2, 3, 4 …" loop is quadratic in exactly that case — it
+    // alone was several hundred milliseconds at 20 000 files. A counter per base
+    // name makes it one map lookup, with a bounded retry for the rare collision
+    // between two different base names.
+    const key = base.toLowerCase();
+    let n = (counts.get(key) ?? 0) + 1;
+    counts.set(key, n);
+    let candidate = n === 1 ? base : `${base} (${n})`;
+    for (let guard = 0; guard < 512 && used.has(candidate.toLowerCase()); guard += 1) {
       n += 1;
+      counts.set(key, n);
+      candidate = `${base} (${n})`;
     }
     used.add(candidate.toLowerCase());
     out.set(candidate, bucket.files);

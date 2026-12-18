@@ -52,8 +52,10 @@ because by then the maths was done.
   details*, and writes a line to History. The file list, preview and everything
   else keep working. A blank window is no longer a possible failure mode.
 - **A CI gate stops it coming back.** The installer job now depends on a quality
-  job that runs the planner tests — including a 20 000-file budget — and the type
-  check.
+  job that runs the type check, 72 tests, and `npm run perf` — a separate gate
+  that measures tree building, project detection, naming, duplicate clustering and
+  insights at 2 000 and 20 000 synthetic files, prints the table it judged, and
+  fails the build if any step goes over budget.
 
 **Compare two folders.** Pick any two: a backup against the original, a download
 against a project, two drives that are supposed to be copies.
@@ -100,9 +102,10 @@ against a project, two drives that are supposed to be copies.
 - **Contrast.** The Paper theme's secondary text, accent and success green were
   below 4.5:1 on their own background (3.29, 4.17, 4.43); they now measure 4.99,
   5.5 and 5.46. Dusk, Midnight and Amber already passed and were left alone.
-- **Tests.** 72 frontend tests — the planners, the comparison engine, durability,
-  and the Compare screen driven through jsdom the way a person uses it — plus Rust
-  tests for path safety and long paths.
+- **Tests.** 72 frontend tests (`npm test`) — the planners, the comparison engine,
+  durability, and the Compare screen driven through jsdom the way a person uses it
+  — plus Rust tests for path safety and long paths, and the analysis performance
+  gate (`npm run perf`).
 - **One release command.** `npm run release 2.6.0` owns the version string. It
   writes `package.json`, `Cargo.toml`, `tauri.conf.json`, the About dialog *and* the
   workflow's `tag_name`, refuses to continue when they disagree, refuses to go
