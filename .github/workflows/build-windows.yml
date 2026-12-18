@@ -110,8 +110,8 @@ jobs:
             $hit = ($lines | Select-String -Pattern 'failed to run custom build command' -SimpleMatch |
               Select-Object -First 1).LineNumber
             if ($hit) {
-              $from = [Math]::Max(0, $hit - 40)
-              $to = [Math]::Min($lines.Count - 1, $hit + 6)
+              $from = [Math]::Max(0, $hit - 4)
+              $to = [Math]::Min($lines.Count - 1, $hit + 40)
               $lines[$from..$to] | Where-Object { $_.Trim() -ne '' } |
                 ForEach-Object { Write-Host "::error::$($_.Trim())" }
             }
