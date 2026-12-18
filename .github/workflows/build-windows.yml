@@ -113,6 +113,24 @@ jobs:
             exit $code
           }
 
+      # Diagnostic: the run log sits behind a host the API cannot always reach,
+      # so a failing cargo run posts its tail to the pull request instead.
+      - name: Post the cargo log to the pull request
+        if: failure()
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if (Test-Path cargo-test.log) {
+            $body = (Get-Content cargo-test.log | Select-Object -Last 120) -join "`n"
+            $body = $body -replace '`', "'"
+            $text = "cargo test log (last 120 lines):`n`n" + "``````" + "`n" + $body + "`n" + "``````"
+            Set-Content -Path comment.md -Value $text -Encoding utf8
+            gh pr comment ${{ github.event.number }} --body-file comment.md
+          } else {
+            Write-Host "no cargo-test.log"
+          }
+
       - name: Build installer
         shell: pwsh
         run: |
