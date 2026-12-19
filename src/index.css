@@ -4774,3 +4774,23 @@ button.brand:focus-visible {
 .footbar .hint svg {
   vertical-align: -1px;
 }
+
+/* Both sides pointing at one folder is a mistake worth naming before the
+   comparison runs, not after. */
+.compare-warn {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0;
+  padding: 7px 12px;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--text-2);
+  border-bottom: 1px solid var(--border-soft);
+  background: color-mix(in srgb, var(--warn) 10%, transparent);
+}
+
+.compare-warn svg {
+  flex: none;
+  color: var(--warn);
+}

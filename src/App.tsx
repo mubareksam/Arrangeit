@@ -25,6 +25,8 @@ import {
 import {
   compareFolders,
   comparePlan as buildComparePlan,
+  normalizeRoot,
+  sameRoot,
   type ComparePlan,
   type CompareReport,
   type CompareSide,
@@ -1363,7 +1365,7 @@ export default function App() {
   /** Reads both sides and judges them. Never mutates anything. */
   const handleCompare = useCallback(async () => {
     if (!compareLeft || !compareRight) return;
-    if (compareLeft.toLowerCase() === compareRight.toLowerCase()) {
+    if (sameRoot(compareLeft, compareRight)) {
       showToast("Pick two different folders to compare", "error");
       return;
     }
@@ -1474,15 +1476,36 @@ export default function App() {
 
   const browseCompareSide = useCallback(
     async (side: CompareSide) => {
-      const picked = await pickFolder(`Choose the ${side} folder to compare`);
-      if (!picked) {
-        if (!tauri) showToast("Folder picking needs the desktop app — this is the browser demo.");
+      const other = side === "left" ? compareRight : compareLeft;
+      if (!tauri) {
+        // No native picker in the browser demo, so stand in for it with the demo
+        // tree: the button picks a folder instead of telling the user it cannot.
+        const fallback = folders.find((folder) => !sameRoot(folder.path, other)) ?? folders[0];
+        if (!fallback) {
+          showToast("Nothing to pick yet — open a folder first", "error");
+          return;
+        }
+        const clean = normalizeRoot(fallback.path);
+        if (side === "left") setCompareLeft(clean);
+        else setCompareRight(clean);
+        setCompareReport(null);
+        showToast(`Demo: ${side} is now ${clean} — the desktop app opens a folder dialog here.`);
         return;
       }
-      if (side === "left") setCompareLeft(picked);
-      else setCompareRight(picked);
+
+      const picked = await pickFolder(`Choose the ${side} folder to compare`);
+      if (!picked) {
+        // A cancel and a failed call look identical from here, so say what to do
+        // rather than leaving the field unchanged and the button unexplained.
+        showToast(`No ${side} folder chosen — pick one, or choose from the list`);
+        return;
+      }
+      const clean = normalizeRoot(picked);
+      if (side === "left") setCompareLeft(clean);
+      else setCompareRight(clean);
+      setCompareReport(null);
     },
-    [showToast, tauri],
+    [compareLeft, compareRight, folders, showToast, tauri],
   );
 
   const handleRename = useCallback(async () => {
@@ -2635,19 +2658,19 @@ export default function App() {
             hashed={compareHashed}
             busy={compareBusy}
             report={compareReport}
-            analysable={Boolean(compareLeft && compareRight)}
+            analysable={Boolean(compareLeft && compareRight && !sameRoot(compareLeft, compareRight))}
             plan={comparePreview}
             onLeft={(path) => {
-              setCompareLeft(path);
+              setCompareLeft(normalizeRoot(path));
               setCompareReport(null);
             }}
             onRight={(path) => {
-              setCompareRight(path);
+              setCompareRight(normalizeRoot(path));
               setCompareReport(null);
             }}
             onSwap={() => {
-              setCompareLeft(compareRight);
-              setCompareRight(compareLeft);
+              setCompareLeft(normalizeRoot(compareRight));
+              setCompareRight(normalizeRoot(compareLeft));
               setCompareReport(null);
             }}
             onBrowse={(side) => void browseCompareSide(side)}
