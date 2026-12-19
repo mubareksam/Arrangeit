@@ -9,6 +9,7 @@
  */
 
 import { useMemo, useState } from "react";
+import { folderName } from "../../lib/organizer/folderkind";
 import {
   FOLDER_VERDICT_META,
   VERDICT_META,
@@ -102,12 +103,17 @@ export function CompareTab({
       rows.push({ path: clean, label, key });
     };
 
-    if (root) add(root, `${normalizeRoot(root)}  ·  this folder`);
-    for (const folder of folders) add(folder.path, normalizeRoot(folder.path));
-    for (const folder of recent) add(folder, `${normalizeRoot(folder)}  ·  recent`);
+    const label = (path: string, tag?: string): string => {
+      const clean = normalizeRoot(path);
+      return `${folderName(clean) || clean}${tag ? `  ·  ${tag}` : ""}  —  ${clean}`;
+    };
+
+    if (root) add(root, label(root, "this folder"));
+    for (const folder of folders) add(folder.path, label(folder.path));
+    for (const folder of recent) add(folder, label(folder, "recent"));
     // Anything already chosen must be visible, even when it came from the picker
     // and sits outside the scanned tree.
-    for (const chosen of [left, right]) if (chosen) add(chosen, `${normalizeRoot(chosen)}  ·  chosen`);
+    for (const chosen of [left, right]) if (chosen) add(chosen, label(chosen, "chosen"));
 
     return rows;
   }, [folders, left, recent, right, root]);
@@ -180,6 +186,7 @@ export function CompareTab({
               <Icon name="folder" size={12} />
             </button>
           </div>
+          <PickedFolder path={left} />
         </div>
 
         <button
@@ -218,6 +225,7 @@ export function CompareTab({
               <Icon name="folder" size={12} />
             </button>
           </div>
+          <PickedFolder path={right} />
         </div>
 
         <Toggle
@@ -448,5 +456,30 @@ function PairRow({ pair }: { pair: FilePair }) {
         </Badge>
       </div>
     </li>
+  );
+}
+
+/**
+ * The folder that is actually selected, said plainly.
+ *
+ * A dropdown clips its text at the end, which is exactly where a folder's own
+ * name lives — so a long path could be selected and still show nothing the eye
+ * can use. This line leads with the name and keeps the path in the title.
+ */
+function PickedFolder({ path }: { path: string }) {
+  if (!path) {
+    return (
+      <span className="picked" data-empty="true">
+        <span className="hint">Nothing chosen yet</span>
+      </span>
+    );
+  }
+  const clean = normalizeRoot(path);
+  return (
+    <span className="picked" title={clean}>
+      <Icon name="check" size={11} />
+      <strong className="ellipsis">{folderName(clean)}</strong>
+      <span className="mono ellipsis">{clean}</span>
+    </span>
   );
 }

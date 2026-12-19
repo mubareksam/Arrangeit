@@ -25,7 +25,7 @@ Built with **Rust + Tauri 2** for the filesystem work and **React + TypeScript**
     Ctrl+K opens the command palette from anywhere.
 ```
 
-## What's fixed in 2.6.1 — picking a folder for Compare actually picks it
+## What's fixed in 2.6.1 — Compare picks the folder you chose, and folder styles come off again
 
 2.6.0 shipped Compare with a bug you could see in one click: choose a folder on
 either side and the field could stay empty, or — worse — show a folder you never
@@ -36,9 +36,14 @@ list, or written with a trailing slash or a different case had no matching
 option: the app held the right path while the screen showed nothing (or the
 wrong folder).
 
+**Compare now says which folder it will read.**
+
 - **Whatever is chosen is on the list.** The picker's folder, a recent folder and
   the currently selected path are all injected as options, so the field always
   displays the folder the app will compare.
+- **The name comes first.** A dropdown clips its text at the end, which is where
+  a folder's own name lives — options now read `Inbox — C:\…\Inbox`, and the
+  chosen folder is repeated underneath in plain words with its full path.
 - **One folder has one spelling.** `C:\Backup`, `C:\Backup\` and `c:/backup` are
   recognised as the same folder before matching, comparing and swapping.
 - **The shell prefixes are dropped.** A long path returned as `\\?\C:\…` is
@@ -46,8 +51,25 @@ wrong folder).
 - **Same folder on both sides is named, not attempted.** Compare is disabled and
   the bar says why, instead of scanning one folder twice and calling it identical.
 - **The browser demo can pick a folder.** There is no native dialog there, so the
-  folder button stands in with the demo tree and says so — the demo is clickable
-  end to end again.
+  folder button stands in with the demo tree and says so.
+
+**Folder styles: read, then removed when you want them gone.**
+
+- **The app reads what a folder is for.** A new pass over the folder's contents
+  counts the disciplines inside it and weighs marker files — `package.json`,
+  `Cargo.toml`, `*.prproj`, `*.blend` — so a repo full of screenshots is still
+  Code, a photoshoot is Graphics, an edit is Video, a session is Audio, and a
+  drawer of paperwork is Documents. An even split is reported as **Mixed** rather
+  than guessed at. The Styles tab shows *Looks like Code · 24 .ts files ·
+  package.json* and offers the matching preset in one click; Auto-style uses the
+  same reading instead of only counting extensions.
+- **Styles can be taken off.** *Remove style* is now a labelled button (it was an
+  unlabelled undo icon) and *Remove all (n)* restores every styled folder in one
+  action, with one undo entry and one line in History. Removing a style deletes
+  the `desktop.ini` and icon it created and drops the draft from the panel, so
+  what the screen shows and what is on disk agree.
+- **"Styled" now means styled on disk.** Tiles carry a check mark only for
+  folders that really have a `desktop.ini`, and the counter counts those.
 
 ## What's new in 2.6.0 — it cannot go blank any more, and it can compare two folders
 

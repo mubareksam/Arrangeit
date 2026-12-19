@@ -4794,3 +4794,103 @@ button.brand:focus-visible {
   flex: none;
   color: var(--warn);
 }
+
+/* The selected folder, by name first — a <select> clips paths at the end. */
+.picked {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  margin-top: 4px;
+  font-size: 11px;
+  line-height: 1.3;
+  color: var(--text-3);
+}
+
+.picked svg {
+  flex: none;
+  color: var(--ok);
+}
+
+.picked strong {
+  flex: none;
+  max-width: 45%;
+  font-weight: 650;
+  color: var(--text-1);
+}
+
+.picked .mono {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* A tile that really carries a desktop.ini says so, so "styled" on screen
+   always means styled on disk. */
+.foldertile {
+  position: relative;
+}
+
+.folder-done {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  display: grid;
+  place-items: center;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  color: #06210f;
+  background: var(--ok);
+  box-shadow: 0 6px 12px -8px rgb(0 0 0 / 0.8);
+}
+
+/* "Looks like Code" — the folder's own answer, with one click to use it. */
+.kindcard {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--border-soft);
+  border-left: 2px solid var(--accent);
+  border-radius: var(--r-sm, 6px);
+  background: color-mix(in srgb, var(--surface-2) 55%, transparent);
+}
+
+.kindline {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.kindname {
+  font-size: 11.5px;
+  font-weight: 650;
+  color: var(--text-1);
+  letter-spacing: 0.01em;
+}
+
+.kindcard[data-kind="code"] {
+  border-left-color: #34d399;
+}
+
+.kindcard[data-kind="graphics"] {
+  border-left-color: #38bdf8;
+}
+
+.kindcard[data-kind="video"] {
+  border-left-color: #f472b6;
+}
+
+.kindcard[data-kind="audio"] {
+  border-left-color: #a78bfa;
+}
+
+.kindcard[data-kind="documents"] {
+  border-left-color: #fbbf24;
+}
+
+.kindcard[data-kind="archives"] {
+  border-left-color: #94a3b8;
+}
