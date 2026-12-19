@@ -165,7 +165,13 @@ let demoDisk: DemoDisk | null = null;
 
 function disk(): DemoDisk {
   if (!demoDisk) {
-    demoDisk = { files: MOCK_FILES.map((file) => ({ ...file })), dirs: [...DEMO_DIRS], trash: [] };
+    // One dialect on the demo disk, like a real one: the seed data writes nested
+    // folders with "/" so it stays readable, and every lookup compares paths.
+    demoDisk = {
+      files: MOCK_FILES.map((file) => ({ ...file, path: win(file.path) })),
+      dirs: [...DEMO_DIRS],
+      trash: [],
+    };
   }
   return demoDisk;
 }
@@ -584,6 +590,17 @@ export async function commitRename(rows: RenameRow[], dryRun: boolean): Promise<
     });
   }
   await wait(dryRun ? 100 : 420);
+  if (!dryRun && ready.length > 0) {
+    // The demo disk is the app's stand-in for Windows, so a rename has to land in it
+    // — otherwise the preview would promise a name the next scan never sees.
+    const state = disk();
+    for (const row of ready) {
+      const index = state.files.findIndex((file) => file.path.toLowerCase() === row.file.path.toLowerCase());
+      if (index < 0) continue;
+      const parent = row.file.path.replace(/[^\\]+$/, "");
+      state.files[index] = { ...state.files[index], name: row.nextName, path: `${parent}${row.nextName}` };
+    }
+  }
   return {
     renamed: dryRun ? 0 : ready.length,
     failures: rows.length - ready.length,

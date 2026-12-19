@@ -166,15 +166,33 @@ jobs:
         if: github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v2.8.0
-          name: ArrangeIt 2.8.0 (Windows x64)
+          tag_name: v2.9.0
+          name: ArrangeIt 2.9.0 (Windows x64)
           body: |
-            **ArrangeIt 2.8.0** — local-first file organizer for Windows x64.
+            **ArrangeIt 2.9.0** — local-first file organizer for Windows x64.
 
-            Run `ArrangeIt_2.8.0_x64-setup.exe`. It **upgrades 2.7.0 in place**
+            Run `ArrangeIt_2.9.0_x64-setup.exe`. It **upgrades 2.8.0 in place**
             (same app id and install folder — you never end up with two copies).
 
-            ### New in 2.8.0: rules, so the sorting happens before you notice
+            ### New in 2.9.0: rules that rename, and a rule book you can shape
+
+            - **A rule can name the file too.** Hazel's best trick, adapted: name
+              patterns like `{date} {name}` or `{counter} {kind}` — extension always
+              stays the file's own, and characters Windows refuses are removed.
+            - **The rename is part of the same undo.** Rename in place, then move,
+              recorded as *one* History entry: Ctrl+Z puts the file back in its
+              original folder under its original name.
+            - **Collisions are numbered, refusals never block.** `{date}` on two
+              scans the same day gives `scan.pdf` and `scan (2).pdf`; a name the disk
+              already holds keeps the file's own name instead of failing.
+            - **A rule never files its own output** — files already in the rule's
+              destination are left alone, so `{name}` cannot rename a file forever.
+            - **Shape the book quickly.** Duplicate a rule, move rules up and down
+              (first match wins), and one **Pause all / Resume all** switch. Each
+              rule shows how many files it has filed and when it last ran.
+            - **Rules travel with your backup** — Settings → Export includes them.
+
+            ### Before that, in 2.8.0: rules, so the sorting happens before you notice
 
             - **Rules with a preview, not a leap of faith.** Hazel, File Juggler and
               File Arbor all file new files by a rule; ArrangeIt adds the part they
@@ -281,8 +299,9 @@ jobs:
               and accent meet 4.5:1.
 
             ### Under the hood
-            167 frontend tests (planners, the rules engine and its screen, comparison
-            engine, folder reading, durability, the Compare and Styles screens) and Rust tests for path
+            179 frontend tests (planners, the rules engine and its screens, the whole-app
+            rules run with rename and undo, comparison engine, folder reading,
+            durability, the Compare and Styles screens) and Rust tests for path
             safety and long paths, plus a CI quality job that gates this installer.
             `npm run release` owns the version string and refuses to build when the
             workflow tag disagrees.

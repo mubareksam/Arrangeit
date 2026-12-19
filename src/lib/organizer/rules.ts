@@ -49,6 +49,8 @@ export interface AutoRule {
   match: "all" | "any";
   conditions: RuleCondition[];
   action: RuleAction;
+  /** New name for the file, without its extension. Empty keeps the name. */
+  rename?: string;
   /** What to do when the destination already holds a file with that name. */
   onConflict: "rename" | "skip";
   /** ISO timestamps, written by the app. */
@@ -272,6 +274,65 @@ export function inScope(rule: AutoRule, file: AppFile): boolean {
   });
 }
 
+/**
+ * The variables a rule can put in a file *name*.
+ *
+ * Hazel's rename tokens, with the same restraint: every one of them is something a
+ * person can see on the file. The extension is never part of the pattern — it stays
+ * what it was, so a rename cannot turn a PDF into a picture.
+ */
+export const NAME_TOKENS: { token: string; label: string; example: string }[] = [
+  { token: "{name}", label: "Its name now", example: "invoice_scan" },
+  { token: "{date}", label: "Date modified", example: "2026-07-27" },
+  { token: "{year}", label: "Year modified", example: "2026" },
+  { token: "{month}", label: "Month modified", example: "07" },
+  { token: "{day}", label: "Day modified", example: "27" },
+  { token: "{kind}", label: "Kind", example: "Image" },
+  { token: "{parent}", label: "Folder it came from", example: "Downloads" },
+  { token: "{counter}", label: "Position in this run", example: "3" },
+];
+
+const KIND_NAME: Record<FileKind, string> = {
+  image: "Image",
+  video: "Video",
+  audio: "Audio",
+  document: "Document",
+  archive: "Archive",
+  code: "Code",
+  other: "File",
+};
+
+/** What Windows will not let a file be called, removed rather than replaced. */
+export function sanitiseName(value: string): string {
+  return value
+    .replace(/[\\/:*?"<>|]/g, " ")
+    .replace(/\s+/g, " ")
+    .replace(/[. ]+$/, "")
+    .trim();
+}
+
+/**
+ * A rule's name pattern for one file: `{date} {name}` → `2026-07-27 invoice_scan`.
+ * The extension is added back by the caller, so it always stays the file's own.
+ */
+export function expandName(pattern: string, file: AppFile, now = Date.now(), counter = 1): string {
+  if (!pattern.trim()) return file.name;
+  const modified = new Date(Number.isFinite(Date.parse(file.modified)) ? Date.parse(file.modified) : now);
+  const parent = file.path.replace(/\\/g, "/").split("/").slice(-2, -1)[0] ?? "";
+  const replaced = pattern
+    .replace(/\{name\}/gi, file.name.replace(/\.[^.]+$/, ""))
+    .replace(/\{date\}/gi, `${modified.getFullYear()}-${pad(modified.getMonth() + 1)}-${pad(modified.getDate())}`)
+    .replace(/\{year\}/gi, String(modified.getFullYear()))
+    .replace(/\{month\}/gi, pad(modified.getMonth() + 1))
+    .replace(/\{day\}/gi, pad(modified.getDate()))
+    .replace(/\{kind\}/gi, KIND_NAME[file.kind] ?? "File")
+    .replace(/\{parent\}/gi, parent)
+    .replace(/\{counter\}/gi, String(counter));
+  const base = sanitiseName(replaced);
+  if (!base) return file.name;
+  return file.ext ? `${base}.${file.ext}` : base;
+}
+
 export interface RuleMatch {
   file: AppFile;
   rule: AutoRule;
@@ -281,6 +342,8 @@ export interface RuleMatch {
   destination: string;
   /** Full destination file path. */
   targetPath: string;
+  /** The name the file will have, when the rule renames it. */
+  nextName?: string;
 }
 
 const normalise = (path: string): string => path.replace(/\//g, "\\").replace(/\\+$/, "");
@@ -303,7 +366,7 @@ const isAbsolute = (path: string): boolean => /^[a-zA-Z]:[\\/]/.test(path) || pa
  * a rule that says "PDFs → Papers" means "Papers, here", which is what people
  * mean when they write it.
  */
-export function planRuleFile(rule: AutoRule, file: AppFile, now = Date.now()): RuleMatch | null {
+export function planRuleFile(rule: AutoRule, file: AppFile, now = Date.now(), counter = 1): RuleMatch | null {
   if (rule.action.type === "recycle") {
     return {
       file,
@@ -311,17 +374,25 @@ export function planRuleFile(rule: AutoRule, file: AppFile, now = Date.now()): R
       folder: "",
       destination: "",
       targetPath: "",
+      nextName: rule.rename ? expandName(rule.rename, file, now, counter) : undefined,
     };
   }
   const expanded = expandTokens(rule.action.folder, file, now);
   if (!expanded) return null;
   const destination = isAbsolute(expanded) ? normalise(expanded) : `${baseOf(rule, file)}\\${normalise(expanded)}`;
+  // A file already in the folder this rule files into is not a match: re-filing it
+  // would at best be a no-op and at worst — with `{name}` in the pattern — rename it
+  // a little further on every single run.
+  const parent = normalise(file.path).split("\\").slice(0, -1).join("\\");
+  if (parent.toLowerCase() === destination.toLowerCase()) return null;
+  const nextName = rule.rename ? expandName(rule.rename, file, now, counter) : undefined;
   return {
     file,
     rule,
     folder: expanded,
     destination,
-    targetPath: `${destination}\\${file.name}`,
+    targetPath: `${destination}\\${nextName ?? file.name}`,
+    nextName,
   };
 }
 
@@ -332,7 +403,7 @@ export function planRule(rule: AutoRule, files: AppFile[], now = Date.now()): Ru
   for (const file of files) {
     if (!inScope(rule, file)) continue;
     if (!matchesRule(file, rule, now)) continue;
-    const match = planRuleFile(rule, file, now);
+    const match = planRuleFile(rule, file, now, out.length + 1);
     if (!match) continue;
     // A file already sitting where the rule wants it is not a match: a rule must
     // never "file" something onto itself.
@@ -367,7 +438,7 @@ export function evaluateRules(rules: AutoRule[], files: AppFile[], now = Date.no
       if (claimed.has(file.id)) continue;
       if (!inScope(rule, file)) continue;
       if (!matchesRule(file, rule, now)) continue;
-      const match = planRuleFile(rule, file, now);
+      const match = planRuleFile(rule, file, now, (tally.get(rule.id) ?? 0) + 1);
       if (!match) continue;
       if (match.targetPath && match.targetPath.toLowerCase() === normalise(file.path).toLowerCase()) continue;
       claimed.add(file.id);
@@ -385,6 +456,30 @@ export function evaluateRules(rules: AutoRule[], files: AppFile[], now = Date.no
     unmatched: files.length - claimed.size,
     used: order.map((rule) => ({ rule, count: tally.get(rule.id) ?? 0 })),
   };
+}
+
+/**
+ * Keeps the names a single run wants distinct.
+ *
+ * `{date}` on three scans of the same day is a real pattern, so collisions are
+ * expected rather than exceptional: the second one becomes "name (2)". Anything
+ * still clashing with the disk is dealt with by the caller, which can see it.
+ */
+export function uniquifyNames(names: string[]): string[] {
+  const used = new Set<string>();
+  return names.map((name) => {
+    const dot = name.lastIndexOf(".");
+    const base = dot > 0 ? name.slice(0, dot) : name;
+    const ext = dot > 0 ? name.slice(dot) : "";
+    let candidate = name;
+    let counter = 2;
+    while (used.has(candidate.toLowerCase())) {
+      candidate = `${base} (${counter})${ext}`;
+      counter += 1;
+    }
+    used.add(candidate.toLowerCase());
+    return candidate;
+  });
 }
 
 /* ------------------------------------------------------------------ */
@@ -415,6 +510,8 @@ export interface RuleJob {
   root: string;
   targetFolder: string;
   conflict: "rename" | "skip";
+  /** Name pattern for this job's files, once with `{counter}` filled in per file. */
+  renames: Map<string, string>;
   items: ArrangeItem[];
   /** What the job is for, shown in History. */
   label: string;
@@ -456,10 +553,12 @@ export function groupRuleMatches(matches: RuleMatch[]): RuleBatch {
       });
       continue;
     }
-    const key = `${root.toLowerCase()}\u0000${targetFolder.toLowerCase()}\u0000${match.rule.onConflict}`;
+    const key = `${root.toLowerCase()}\u0000${targetFolder.toLowerCase()}\u0000${match.rule.onConflict}\u0000${match.rule.rename ? "r" : "k"}`;
+    const item: ArrangeItem = { file: match.file, targetFolder, targetPath: match.targetPath, status: "ok" };
     const job = jobs.get(key);
     if (job) {
-      job.items.push({ file: match.file, targetFolder, targetPath: match.targetPath, status: "ok" });
+      job.items.push(item);
+      if (match.nextName) job.renames.set(match.file.path.toLowerCase(), match.nextName);
       continue;
     }
     jobs.set(key, {
@@ -467,7 +566,8 @@ export function groupRuleMatches(matches: RuleMatch[]): RuleBatch {
       targetFolder,
       conflict: match.rule.onConflict,
       label: match.rule.name,
-      items: [{ file: match.file, targetFolder, targetPath: match.targetPath, status: "ok" }],
+      renames: new Map(match.nextName ? [[match.file.path.toLowerCase(), match.nextName]] : []),
+      items: [item],
     });
   }
 
@@ -533,7 +633,8 @@ export function describeRule(rule: AutoRule): string {
         : `${rule.match === "any" ? "any of" : "all"} ${rule.conditions.length} conditions`;
   const action =
     rule.action.type === "recycle" ? "send it to the Recycle Bin" : `move it to ${rule.action.folder || "…"}`;
-  return `If ${condition} → ${action}`;
+  const renamed = rule.rename?.trim() ? ` and rename it to “${rule.rename}”` : "";
+  return `If ${condition} → ${action}${renamed}`;
 }
 
 /** What is wrong with a rule, in the words the editor needs. */
@@ -585,5 +686,6 @@ export function sanitiseRules(value: unknown): AutoRule[] {
           ? { type: "recycle" }
           : { type: "move", folder: String((rule.action as { folder?: string })?.folder ?? "") },
       onConflict: rule.onConflict === "skip" ? "skip" : "rename",
+      rename: typeof rule.rename === "string" && rule.rename.trim() ? rule.rename : undefined,
     }));
 }

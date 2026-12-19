@@ -9,6 +9,7 @@ import { describe, expect, it } from "vitest";
 import {
   describeRule,
   evaluateRules,
+  expandName,
   expandTokens,
   groupRuleMatches,
   inScope,
@@ -19,6 +20,7 @@ import {
   planRuleFile,
   quickRule,
   sanitiseRules,
+  uniquifyNames,
   validateRule,
   type AutoRule,
 } from "./rules";
@@ -279,5 +281,65 @@ describe("matches become one callable job", () => {
     const batch = groupRuleMatches(planRule(elsewhere, [file("C:\\Downloads\\a.pdf")], NOW));
     expect(batch.jobs).toHaveLength(0);
     expect(batch.refused[0].reason).toMatch(/another drive/);
+  });
+});
+
+describe("renaming while filing", () => {
+  const scan = file("C:\\Downloads\\scan.pdf", { modified: "2026-07-27T09:15:00" });
+
+  it("fills names from the file itself and keeps the extension", () => {
+    expect(expandName("{date} {name}", scan, NOW)).toBe("2026-07-27 scan.pdf");
+    expect(expandName("{year}-{month}-{day} {kind}", scan, NOW)).toBe("2026-07-27 Document.pdf");
+    expect(expandName("scan-{counter}", scan, NOW, 4)).toBe("scan-4.pdf");
+  });
+
+  it("removes what Windows will not allow in a name", () => {
+    expect(expandName('a:b*c?"d"<e>|f', scan, NOW)).toBe("a b c d e f.pdf");
+    expect(expandName("   ", scan, NOW)).toBe("scan.pdf");
+  });
+
+  it("puts the new name in the planned destination", () => {
+    const renameRule = rule({ rename: "{date} {name}" });
+    const match = planRuleFile(renameRule, scan, NOW);
+    expect(match?.nextName).toBe("2026-07-27 scan.pdf");
+    expect(match?.targetPath).toBe("C:\\Downloads\\Papers\\2026-07-27 scan.pdf");
+  });
+
+  it("numbers files that would otherwise collide", () => {
+    expect(uniquifyNames(["a.pdf", "a.pdf", "b.pdf", "A.PDF (2)"])).toEqual([
+      "a.pdf",
+      "a (2).pdf",
+      "b.pdf",
+      "A.PDF (2)",
+    ]);
+  });
+
+  it("keeps renamed matches in their own job", () => {
+    const renameRule = rule({ rename: "{name}" });
+    const plain = { ...rule(), id: "plain" };
+    const matches = [
+      ...planRule(renameRule, [file("C:\\Downloads\\a.pdf")], NOW),
+      ...planRule(plain, [file("C:\\Downloads\\b.pdf")], NOW),
+    ];
+    const batch = groupRuleMatches(matches);
+    expect(batch.jobs).toHaveLength(2);
+    expect(batch.jobs.flatMap((job) => [...job.renames.values()])).toEqual(["a.pdf"]);
+  });
+
+  it("says so in the rule's sentence", () => {
+    expect(describeRule(rule({ rename: "{date} {name}" }))).toContain("rename it to “{date} {name}”");
+  });
+});
+
+describe("a rule must not file its own output", () => {
+  it("leaves files already in the destination alone", () => {
+    const already = file("C:\\Downloads\\Papers\\book.pdf");
+    expect(planRule(rule(), [already], NOW)).toHaveLength(0);
+  });
+
+  it("does not rename a file over and over, even with {name} in the pattern", () => {
+    const renameRule = rule({ rename: "inv-{name}" });
+    const inside = file("C:\\Downloads\\Papers\\inv-book.pdf");
+    expect(planRule(renameRule, [inside], NOW)).toHaveLength(0);
   });
 });
