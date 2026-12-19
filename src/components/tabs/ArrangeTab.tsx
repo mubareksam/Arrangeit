@@ -117,6 +117,7 @@ function KeptRow({ bundles }: KeptRowProps) {
 
 export function ArrangeTab({
   rule,
+  excludedCount = 0,
   setRule,
   items,
   summary,
@@ -145,6 +146,8 @@ export function ArrangeTab({
   onShowRelated,
 }: {
   rule: ArrangeRule;
+  /** Files skipped because their folder is on the exclude list. */
+  excludedCount?: number;
   setRule: (next: ArrangeRule) => void;
   items: ArrangeItem[];
   summary: ArrangeSummaryRow[];
@@ -979,6 +982,11 @@ export function ArrangeTab({
                 summary.length === 1 ? "" : "s"
               } · ${humanBytes(totalBytes)}`}
         </span>
+        {excludedCount > 0 ? (
+          <span className="hint" title="These folders are on the exclude list in Settings › Folders">
+            <Icon name="eye" size={10} /> {excludedCount} excluded
+          </span>
+        ) : null}
         <span className="spacer" />
         <button className="btn primary" disabled={busy || items.length === 0} onClick={onApply}>
           {busy

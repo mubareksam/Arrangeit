@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useDialogFocus } from "../lib/useDialogFocus";
 import { Icon, type IconName } from "./Icon";
 import { Kbd } from "./ui";
 
@@ -51,6 +52,9 @@ export function CommandPalette({
     el?.scrollIntoView({ block: "nearest" });
   }, [active]);
 
+  const sheetRef = useRef<HTMLDivElement | null>(null);
+  useDialogFocus(open, sheetRef, { initial: inputRef, onClose });
+
   if (!open) return null;
 
   const groups = [...new Set(filtered.map((command) => command.group))];
@@ -62,8 +66,15 @@ export function CommandPalette({
   };
 
   return (
-    <div className="palette-backdrop" onMouseDown={onClose} role="dialog" aria-modal="true" aria-label="Command palette">
-      <div className="palette" onMouseDown={(e) => e.stopPropagation()}>
+    <div className="palette-backdrop" onMouseDown={onClose} role="presentation">
+      <div
+        className="palette"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Command palette"
+        ref={sheetRef}
+        onMouseDown={(e) => e.stopPropagation()}
+      >
         <div className="palette-input">
           <Icon name="search" size={16} />
           <input

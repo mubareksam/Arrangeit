@@ -12,6 +12,7 @@
 
 use crate::model::{sanitize_segment, uniquify, UndoOp, UndoRecord};
 use serde::{Deserialize, Serialize};
+use crate::paths;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -62,7 +63,7 @@ fn join_safe(base: &Path, rel: &str) -> Option<PathBuf> {
 fn remove_if_empty(dir: &Path) {
     let empty = fs::read_dir(dir).map(|mut entries| entries.next().is_none()).unwrap_or(false);
     if empty {
-        let _ = fs::remove_dir(dir);
+        let _ = std::fs::remove_dir(paths::extended(dir));
     }
 }
 
@@ -126,8 +127,8 @@ pub async fn move_folders(
             continue;
         }
 
-        if !dest_dir.exists() {
-            if let Err(error) = fs::create_dir_all(&dest_dir) {
+        if !paths::existing(&dest_dir) {
+            if let Err(error) = paths::create_dir_all(&dest_dir) {
                 failures += 1;
                 eprintln!("folders: cannot create {}: {error}", dest_dir.display());
                 continue;
@@ -135,7 +136,7 @@ pub async fn move_folders(
             created.push(dest_dir.clone());
         }
 
-        match fs::rename(&source, &dest) {
+        match paths::rename(&source, &dest) {
             Ok(()) => performed += 1,
             Err(error) => {
                 failures += 1;

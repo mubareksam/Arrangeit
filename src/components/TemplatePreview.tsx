@@ -6,7 +6,9 @@
  * template wanted that would have stayed empty.
  */
 
+import { useRef } from "react";
 import { Icon } from "./Icon";
+import { useDialogFocus } from "../lib/useDialogFocus";
 import { Badge, Spinner } from "./ui";
 import type { StructureTemplate } from "../lib/organizer/templates";
 import { describeTemplate } from "../lib/organizer/templates";
@@ -34,12 +36,16 @@ export function TemplatePreview({
   onApply: () => void;
   onClose: () => void;
 }) {
+  const sheetRef = useRef<HTMLDivElement | null>(null);
+  // Hooks cannot be behind the early return, so the guard is passed in instead.
+  useDialogFocus(Boolean(plan), sheetRef, { onClose });
   if (!plan) return null;
   const { template } = plan;
 
   return (
     <div className="sheet-backdrop" onClick={onClose} role="presentation">
       <div
+        ref={sheetRef}
         className="tplpreview glass"
         role="dialog"
         aria-modal="true"

@@ -4,7 +4,33 @@ import { CommandPalette, type Command } from "./components/CommandPalette";
 import { FileList, type FolderRow } from "./components/FileList";
 import { PreviewPane } from "./components/PreviewPane";
 import { TABS, THEMES, TopBar, type TabId } from "./components/TopBar";
+
+import { PanelBoundary } from "./components/PanelBoundary";
+import { useAnalysis } from "./lib/useAnalysis";
+import {
+  beginJournal,
+  closeJournal,
+  forgetRecentFolder,
+  isExcluded,
+  noteRecentFolder,
+  readExcludedFolders,
+  readHistory,
+  readJournal,
+  readRecentFolders,
+  verifyHistory,
+  writeExcludedFolders,
+  writeHistory,
+  type JournalEntry,
+} from "./lib/organizer/durability";
+import {
+  compareFolders,
+  comparePlan as buildComparePlan,
+  type ComparePlan,
+  type CompareReport,
+  type CompareSide,
+} from "./lib/organizer/compare";
 import { ArrangeTab, type ArrangePreset } from "./components/tabs/ArrangeTab";
+import { CompareTab } from "./components/tabs/CompareTab";
 import { DuplicatesTab } from "./components/tabs/DuplicatesTab";
 import { FoldersTab } from "./components/tabs/FoldersTab";
 import { InsightsTab } from "./components/tabs/InsightsTab";
@@ -64,6 +90,7 @@ import {
   isTauri,
   listFolders,
   listenScanProgress,
+  pathsExist,
   pickFolder,
   pruneEmptyFolders,
   refreshShell,
@@ -98,6 +125,25 @@ import type {
   UndoRecord,
 } from "./lib/organizer/types";
 import { DEFAULT_SIZE_RANGES, DEFAULT_SMART_OPTIONS } from "./lib/organizer/types";
+
+/** The scanner stops here so a runaway folder cannot exhaust memory. */
+const SCAN_LIMIT = 100_000;
+
+/** Stable empty result: a fresh array every render would re-trigger memos. */
+const EMPTY_GROUPS: DuplicateGroup[] = [];
+const EMPTY_INSIGHTS: Insight[] = [];
+
+/** Human names for the panel boundary: "Duplicates could not be drawn". */
+const PANEL_NAMES: Record<TabId, string> = {
+  arrange: "Arrange",
+  compare: "Compare",
+  duplicates: "Duplicates",
+  rename: "Rename",
+  folders: "Folders",
+  insights: "Insights",
+  log: "History",
+  settings: "Settings",
+};
 
 const INITIAL_RULE: ArrangeRule = {
   mode: "profession",
@@ -253,12 +299,26 @@ export default function App() {
   const [dupFilter, setDupFilter] = useState<DuplicateFilter>(DEFAULT_DUPLICATE_FILTER);
   const [keeperStrategy, setKeeperStrategy] = useState<KeeperStrategy>("best");
   const [scanned, setScanned] = useState(!tauri);
+  /** True when the scanner hit `SCAN_LIMIT` and some files are not shown. */
+  const [scanTruncated, setScanTruncated] = useState(false);
+  /** A run that began but never finished — written before it touched the disk. */
+  const [interrupted, setInterrupted] = useState<JournalEntry | null>(() => readJournal());
+  const [recentFolders, setRecentFolders] = useState<string[]>(() => readRecentFolders());
+  const [excludedFolders, setExcludedFolders] = useState<string[]>(() => readExcludedFolders());
   const [scannedAt, setScannedAt] = useState<string | null>(null);
   const [visualGroups, setVisualGroups] = useState<DuplicateGroup[]>([]);
   const [keepers, setKeepers] = useState<Record<string, string>>({});
   const [pending, setPending] = useState<Set<string>>(new Set());
   const [ignoredGroups, setIgnoredGroups] = useState<Set<string>>(new Set());
   const [hashProgress, setHashProgress] = useState<{ done: number; total: number } | null>(null);
+
+  /* ---- v2.6: comparing two folders --------------------------------- */
+  const [compareLeft, setCompareLeft] = useState("");
+  const [compareRight, setCompareRight] = useState("");
+  const [compareHashed, setCompareHashed] = useState(true);
+  const [compareReport, setCompareReport] = useState<CompareReport | null>(null);
+  const [comparePreview, setComparePreview] = useState<ComparePlan | null>(null);
+  const [compareBusy, setCompareBusy] = useState(false);
   const hashing = hashProgress !== null;
 
   const [renameOptions, setRenameOptions] = useState<RenameOptions>(DEFAULT_RENAME_OPTIONS);
@@ -281,7 +341,8 @@ export default function App() {
   // Every reversible action lives here for the life of the session. `undoStack`
   // is the same list with the undone ones filtered out, so History can show the
   // whole story — including what has already been put back.
-  const [actions, setActions] = useState<UndoRecord[]>([]);
+  /** v2.6 — History survives a restart; verified before it is offered. */
+  const [actions, setActions] = useState<UndoRecord[]>(() => readHistory());
   const undoStack = useMemo(() => actions.filter((action) => !action.undone), [actions]);
   const [toast, setToast] = useState<Toast | null>(null);
   // The plan empties the moment a real run files everything away — this keeps the
@@ -358,12 +419,57 @@ export default function App() {
     );
   }, []);
 
+  /**
+   * A tab failed to render and the boundary caught it. Clear the "busy" flags —
+   * a panel that died mid-scan would otherwise leave the header spinning — and
+   * write the failure to History, where the user will look first.
+   */
+  const handlePanelRecover = useCallback(() => {
+    // Background work may have been what failed; drop the task chips so the
+    // status bar does not keep spinning for something that is not running.
+    setTasks([]);
+    setPlanBusy(null);
+    setHashProgress(null);
+    pushLog("error", "A panel failed to draw", "Caught by the panel boundary — your files were not touched.");
+  }, [pushLog]);
+
   /** Records an action in History. Returns its id so the log line can point at it. */
   const pushUndo = useCallback((record: UndoRecord | null, extra?: Partial<UndoRecord>) => {
     if (!record) return undefined;
     const stamped: UndoRecord = { ...record, ...extra, at: record.at ?? new Date().toISOString() };
     setActions((prev) => [...prev, stamped].slice(-100));
     return stamped.id;
+  }, []);
+
+  /* ---- v2.6: History that survives a restart ---------------------- */
+
+  // Written on every change: the list is small, and a lost History is the one
+  // thing people notice after a crash.
+  useEffect(() => {
+    writeHistory(actions);
+  }, [actions]);
+
+  // Checked once against the disk. An action whose files have moved stays in
+  // History as a record, but it stops offering an undo that cannot work.
+  useEffect(() => {
+    const stored = readHistory();
+    if (stored.length === 0) return;
+    let alive = true;
+    void (async () => {
+      try {
+        const destinations = stored.flatMap((record) => (record.ops ?? []).map((op) => op.to));
+        if (destinations.length === 0) return;
+        const answers = await pathsExist(destinations);
+        if (!alive) return;
+        const present = new Set(destinations.filter((_, index) => answers[index]));
+        setActions((current) => (current.length === 0 ? verifyHistory(stored, (path) => present.has(path)) : current));
+      } catch {
+        /* an unverifiable History is still a readable one */
+      }
+    })();
+    return () => {
+      alive = false;
+    };
   }, []);
 
   /* ---- v2.5: settings, protection, learning ----------------------- */
@@ -547,12 +653,21 @@ export default function App() {
         }
 
         const bytes = result.files.reduce((sum, f) => sum + f.size, 0);
+        setScanTruncated(result.truncated);
+        setRecentFolders(noteRecentFolder(result.root));
         pushLog(
           "scan",
           `Scanned ${baseName(result.root) || result.root}`,
-          `${result.files.length} files · ${humanBytes(bytes)} · ${result.elapsedMs} ms${result.truncated ? " · truncated" : ""}`,
+          `${result.files.length} files · ${humanBytes(bytes)} · ${result.elapsedMs} ms${
+            result.truncated ? ` · stopped at the ${SCAN_LIMIT.toLocaleString()} file limit` : ""
+          }`,
         );
-        if (!silent) showToast(`Found ${result.files.length} files in ${result.elapsedMs} ms`);
+        if (result.truncated) {
+          // Say it out loud: "everything was checked" would be a lie here.
+          showToast(`Showing the first ${result.files.length.toLocaleString()} files — scan a subfolder for the rest`, "error");
+        } else if (!silent) {
+          showToast(`Found ${result.files.length} files in ${result.elapsedMs} ms`);
+        }
       } catch (error) {
         pushLog("error", "Scan failed", String(error));
         showToast("Could not read that folder", "error");
@@ -641,7 +756,17 @@ export default function App() {
   }, [folders, customFolders]);
 
   const selectedFiles = useMemo(() => files.filter((f) => selection.has(f.id)), [files, selection]);
-  const scopedFiles = scope === "selected" && selectedFiles.length > 0 ? selectedFiles : files;
+  /** Files the user told us to leave alone, still shown but never planned. */
+  const excludedCount = useMemo(
+    () => (excludedFolders.length === 0 ? 0 : files.filter((file) => isExcluded(file.path, excludedFolders)).length),
+    [excludedFolders, files],
+  );
+
+  const scopedFiles = useMemo(() => {
+    const base = scope === "selected" && selectedFiles.length > 0 ? selectedFiles : files;
+    if (excludedFolders.length === 0) return base;
+    return base.filter((file) => !isExcluded(file.path, excludedFolders));
+  }, [excludedFolders, files, scope, selectedFiles]);
 
   /** The folders that already exist — the plan is reconciled against these. */
   const tree = useMemo(() => buildTree(files, root, dirs), [files, root, dirs]);
@@ -818,7 +943,17 @@ export default function App() {
     }
   }, [beginTask, endTask, housePlan, pushLog, pushUndo, root, rule.dryRun, scanInto, showToast]);
 
-  const baseGroups = useMemo(() => (scanned ? findDuplicates(files, dupOptions) : []), [files, dupOptions, scanned]);
+  /**
+   * Duplicate detection runs off the render path. On a big folder it is the
+   * slowest thing the app does besides insights, and doing it during render is
+   * what made the window freeze (and look blank) right after a scan.
+   */
+  const groupAnalysis = useAnalysis<DuplicateGroup[]>(
+    () => (scanned ? findDuplicates(files, dupOptions) : []),
+    [files, dupOptions, scanned],
+    EMPTY_GROUPS,
+  );
+  const baseGroups = groupAnalysis.value;
   const duplicateGroups = useMemo(() => {
     if (!dupOptions.byVisual || visualGroups.length === 0) return baseGroups;
     const seen = new Set(baseGroups.flatMap((group) => group.files.map((file) => file.path)));
@@ -862,31 +997,43 @@ export default function App() {
   /** Scattered clusters — the ones the insight and the Arrange preview share. */
   const scattered = useMemo(() => scatteredProjects(projects), [projects]);
 
-  const insights: Insight[] = useMemo(() => {
-    const built = buildInsights(
-      files,
-      allFolders.map((f) => ({ name: f.name, files: f.files, bytes: f.bytes })),
-      duplicateGroups,
-      styledFolderNames,
-      {
-        empties: emptyReport,
-        projects,
-        protections: userProtections,
-        templates: settings.templates
-          .filter((template) => template.source === "learned")
-          .map((template) => ({ name: template.name, confidence: template.confidence, levels: template.levels })),
-        templateThreshold: settings.learning.templateThreshold,
-      },
-    );
-    const now = Date.now();
-    return built.filter((insight) => {
-      if (settings.insights.disabled.includes(insight.kind)) return false;
-      const hiddenUntil = settings.insights.dismissed[insight.id];
-      if (!hiddenUntil) return true;
-      const until = Date.parse(hiddenUntil);
-      return !Number.isFinite(until) || until < now;
-    });
-  }, [allFolders, duplicateGroups, emptyReport, files, projects, settings, styledFolderNames, userProtections]);
+  /**
+   * Insights wait for the first paint instead of blocking it, and keep the
+   * previous result visible while a new one is worked out — the panel shows an
+   * "analysing…" chip rather than emptying itself.
+   */
+  const insightAnalysis = useAnalysis<Insight[]>(
+    () => {
+      const built = buildInsights(
+        files,
+        allFolders.map((f) => ({ name: f.name, files: f.files, bytes: f.bytes })),
+        duplicateGroups,
+        styledFolderNames,
+        {
+          empties: emptyReport,
+          projects,
+          protections: userProtections,
+          templates: settings.templates
+            .filter((template) => template.source === "learned")
+            .map((template) => ({ name: template.name, confidence: template.confidence, levels: template.levels })),
+          templateThreshold: settings.learning.templateThreshold,
+        },
+      );
+      const now = Date.now();
+      return built.filter((insight) => {
+        if (settings.insights.disabled.includes(insight.kind)) return false;
+        const hiddenUntil = settings.insights.dismissed[insight.id];
+        if (!hiddenUntil) return true;
+        const until = Date.parse(hiddenUntil);
+        return !Number.isFinite(until) || until < now;
+      });
+    },
+    [allFolders, duplicateGroups, emptyReport, files, projects, settings, styledFolderNames, userProtections],
+    EMPTY_INSIGHTS,
+  );
+  const insights = insightAnalysis.value;
+  /** Something is being recomputed in the background — show it, do not blank it. */
+  const analysing = insightAnalysis.stale || groupAnalysis.stale;
 
   // Default style entries for every discovered folder.
   useEffect(() => {
@@ -952,7 +1099,23 @@ export default function App() {
     const task = beginTask(rule.dryRun ? "Running dry run" : "Moving files");
     try {
       const snapshot = files;
+      // Write down what is about to happen before it happens. If the app dies
+      // mid-run, the next start finds this and says so instead of pretending.
+      const journalId = `run-${Date.now()}`;
+      if (!rule.dryRun) {
+        beginJournal({
+          id: journalId,
+          kind: "arrange",
+          label: `${rule.action === "copy" ? "Copying" : "Moving"} ${items.length} files`,
+          paths: items.map((item) => item.file.path),
+          detail: `${rule.mode} · ${rule.action}`,
+        });
+      }
       const outcome = await executeArrange(items, rule.action, rule.dryRun, root);
+      if (!rule.dryRun) {
+        closeJournal(journalId);
+        setInterrupted(null);
+      }
       const mergedSources = plan.prunable.length;
       const undoId = pushUndo(outcome.undo, {
         note: mergedSources > 0 ? `${mergedSources} duplicate folder${mergedSources === 1 ? "" : "s"} went to the Recycle Bin and stay there.` : undefined,
@@ -1147,7 +1310,16 @@ export default function App() {
     try {
       const snapshot = files;
       const bytes = targets.reduce((sum, f) => sum + f.size, 0);
+      const journalId = `run-${Date.now()}`;
+      beginJournal({
+        id: journalId,
+        kind: "duplicate",
+        label: `Recycling ${targets.length} duplicates`,
+        paths: targets.map((file) => file.path),
+      });
       const outcome = await deleteDuplicates(targets.map((f) => f.path), bytes);
+      closeJournal(journalId);
+      setInterrupted(null);
       const paths = targets.map((f) => f.path);
       const undoId = pushUndo(outcome.undo, {
         // The desktop app hands the files to Windows; the demo keeps its own bin,
@@ -1185,6 +1357,133 @@ export default function App() {
       endTask(task);
     }
   }, [beginTask, endTask, files, pending, pushLog, pushUndo, showToast, tauri]);
+
+  /* ---- v2.6: compare two folders ------------------------------------ */
+
+  /** Reads both sides and judges them. Never mutates anything. */
+  const handleCompare = useCallback(async () => {
+    if (!compareLeft || !compareRight) return;
+    if (compareLeft.toLowerCase() === compareRight.toLowerCase()) {
+      showToast("Pick two different folders to compare", "error");
+      return;
+    }
+    const task = beginTask(`Comparing ${baseName(compareLeft)} and ${baseName(compareRight)}`);
+    setCompareBusy(true);
+    try {
+      const [leftSide, rightSide] = await Promise.all([
+        scanFolder(compareLeft, true, compareHashed),
+        scanFolder(compareRight, true, compareHashed),
+      ]);
+      const report = compareFolders(leftSide.root, rightSide.root, leftSide.files, rightSide.files);
+      setCompareReport(report);
+      setComparePreview(null);
+      pushLog(
+        "duplicate",
+        `Compared ${baseName(leftSide.root)} with ${baseName(rightSide.root)}`,
+        report.headline,
+      );
+      showToast(report.headline);
+    } catch (error) {
+      pushLog("error", "Compare failed", String(error));
+      showToast("Could not read one of those folders", "error");
+    } finally {
+      setCompareBusy(false);
+      endTask(task);
+    }
+  }, [beginTask, compareHashed, compareLeft, compareRight, endTask, pushLog, showToast]);
+
+  /** Keep one side: one plan, one confirm, one undo. */
+  const handleCompareKeep = useCallback(
+    (side: CompareSide) => {
+      if (!compareReport) return;
+      setComparePreview(buildComparePlan(compareReport, side));
+    },
+    [compareReport],
+  );
+
+  const applyComparePlan = useCallback(async () => {
+    if (!comparePreview || comparePreview.removals.length === 0) {
+      setComparePreview(null);
+      return;
+    }
+    const plan = comparePreview;
+    const targets = plan.removals;
+    const paths = targets.map((file) => file.path);
+    const task = beginTask(`Recycling ${targets.length} file${targets.length === 1 ? "" : "s"}`);
+    try {
+      const snapshot = files;
+      const journalId = `run-${Date.now()}`;
+      beginJournal({
+        id: journalId,
+        kind: "duplicate",
+        label: `Keeping the ${plan.side} side — recycling ${targets.length} files`,
+        paths,
+      });
+      const outcome = await deleteDuplicates(paths, plan.bytes);
+      closeJournal(journalId);
+      setInterrupted(null);
+      const undoId = pushUndo(outcome.undo, {
+        reversible: !tauri,
+        note: tauri ? "Those files are in the Recycle Bin — Windows restores them from there." : undefined,
+      });
+      if (outcome.undo) {
+        rollbacks.current.set(outcome.undo.id, () => {
+          setFiles(snapshot);
+          setCompareReport(compareReport);
+        });
+        reverters.current.set(outcome.undo.id, async () => {
+          const restored = await restoreDeleted(paths);
+          setFiles(snapshot);
+          setCompareReport(compareReport);
+          return {
+            ok: restored.restored > 0,
+            detail: `${restored.restored} file${restored.restored === 1 ? "" : "s"} back from the Recycle Bin`,
+          };
+        });
+      }
+
+      const removed = new Set(targets.map((file) => file.id));
+      setFiles((prev) => prev.filter((file) => !removed.has(file.id)));
+      // The plan is spent: drop the pairs it resolved so the screen stays honest.
+      setCompareReport((prev) =>
+        prev
+          ? {
+              ...prev,
+              pairs: prev.pairs.filter((pair) => !removed.has(pair.left.id) && !removed.has(pair.right.id)),
+              headline: `${outcome.deleted} file${outcome.deleted === 1 ? "" : "s"} recycled from the ${
+                plan.side === "left" ? "right" : "left"
+              } side.`,
+            }
+          : prev,
+      );
+      setComparePreview(null);
+      pushLog(
+        "duplicate",
+        `Kept the ${plan.side} side`,
+        `${outcome.deleted} files recycled · ${humanBytes(outcome.freed)} freed`,
+        undoId,
+      );
+      showToast(`Recycled ${outcome.deleted} files — Ctrl+Z to undo`);
+    } catch (error) {
+      pushLog("error", "Compare delete failed", String(error));
+      showToast("Could not recycle those files", "error");
+    } finally {
+      endTask(task);
+    }
+  }, [beginTask, comparePreview, compareReport, deleteDuplicates, endTask, files, pushLog, pushUndo, showToast, tauri]);
+
+  const browseCompareSide = useCallback(
+    async (side: CompareSide) => {
+      const picked = await pickFolder(`Choose the ${side} folder to compare`);
+      if (!picked) {
+        if (!tauri) showToast("Folder picking needs the desktop app — this is the browser demo.");
+        return;
+      }
+      if (side === "left") setCompareLeft(picked);
+      else setCompareRight(picked);
+    },
+    [showToast, tauri],
+  );
 
   const handleRename = useCallback(async () => {
     const ready = renameRows.filter((r) => r.changed && !r.conflict && !r.error);
@@ -2201,6 +2500,56 @@ export default function App() {
 
       {scanProgress ? <ScanRail progress={scanProgress} /> : null}
 
+      {interrupted ? (
+        <div className="banner warn" role="alert">
+          <Icon name="alert" size={13} />
+          <span>
+            <strong>{interrupted.label}</strong> started at{" "}
+            {new Date(interrupted.at).toLocaleString()} and did not report back — the app was closed or stopped while
+            it was working. Scan the folder again to see what actually happened; History may not match the disk until
+            you do.
+          </span>
+          <span className="spacer" />
+          <button
+            className="btn sm"
+            type="button"
+            onClick={() => {
+              if (root) void scanInto(root, true);
+              setInterrupted(null);
+            }}
+          >
+            <Icon name="refresh" size={11} />
+            Scan again
+          </button>
+          <button className="btn sm ghost" type="button" onClick={() => setInterrupted(null)}>
+            Dismiss
+          </button>
+        </div>
+      ) : null}
+
+      {scanTruncated ? (
+        <div className="banner warn" role="alert">
+          <Icon name="alert" size={13} />
+          <span>
+            This folder has more than {SCAN_LIMIT.toLocaleString()} files, so ArrangeIt stopped counting. Everything
+            below is real — there is simply more of it. Scan a subfolder to work through the rest.
+          </span>
+          <span className="spacer" />
+          <button className="btn sm" type="button" onClick={() => void chooseFolder()}>
+            <Icon name="folder" size={11} />
+            Scan a subfolder
+          </button>
+          <button
+            className="btn sm ghost"
+            type="button"
+            onClick={() => setScanTruncated(false)}
+            title="Hide this notice; it comes back on the next scan"
+          >
+            Dismiss
+          </button>
+        </div>
+      ) : null}
+
       <div className="workspace">
         <section className="panel" aria-label="Files">
           <FileList
@@ -2232,9 +2581,17 @@ export default function App() {
           />
         </section>
 
+        {/*
+          Every tab renders inside its own boundary. Before this, one thrown
+          value while planning — a huge folder, an unexpected file — unmounted
+          the whole tree and left the window blank. Now the failing tab explains
+          itself and everything else keeps working.
+        */}
+        <PanelBoundary key={tab} name={PANEL_NAMES[tab]} onRecover={handlePanelRecover}>
         {tab === "arrange" ? (
           <ArrangeTab
             rule={rule}
+            excludedCount={excludedCount}
             setRule={setRule}
             items={items}
             summary={summary}
@@ -2265,6 +2622,40 @@ export default function App() {
               setActiveId(ids[0] ?? null);
               showToast(`“${cluster.label}” — ${ids.length} files selected`);
             }}
+          />
+        ) : null}
+
+        {tab === "compare" ? (
+          <CompareTab
+            root={root}
+            folders={folders}
+            recent={recentFolders}
+            left={compareLeft}
+            right={compareRight}
+            hashed={compareHashed}
+            busy={compareBusy}
+            report={compareReport}
+            analysable={Boolean(compareLeft && compareRight)}
+            plan={comparePreview}
+            onLeft={(path) => {
+              setCompareLeft(path);
+              setCompareReport(null);
+            }}
+            onRight={(path) => {
+              setCompareRight(path);
+              setCompareReport(null);
+            }}
+            onSwap={() => {
+              setCompareLeft(compareRight);
+              setCompareRight(compareLeft);
+              setCompareReport(null);
+            }}
+            onBrowse={(side) => void browseCompareSide(side)}
+            onHashed={setCompareHashed}
+            onCompare={() => void handleCompare()}
+            onKeep={handleCompareKeep}
+            onConfirm={() => void applyComparePlan()}
+            onCancelPlan={() => setComparePreview(null)}
           />
         ) : null}
 
@@ -2392,6 +2783,7 @@ export default function App() {
             onDismiss={dismissInsight}
             busy={busy || hashing}
             planBusy={planBusy}
+            analysing={analysing}
           />
         ) : null}
 
@@ -2413,6 +2805,14 @@ export default function App() {
             settings={settings}
             onChange={applySettings}
             root={root}
+            recentFolders={recentFolders}
+            excludedFolders={excludedFolders}
+            onOpenRecent={(path) => void openFolder(path)}
+            onForgetRecent={(path) => setRecentFolders(forgetRecentFolder(path))}
+            onExclude={(path) => setExcludedFolders(writeExcludedFolders([...excludedFolders, path]))}
+            onUnexclude={(path) =>
+              setExcludedFolders(writeExcludedFolders(excludedFolders.filter((entry) => entry !== path)))
+            }
             emptyJunk={emptyReport.junk.length}
             onOpenEmptyReview={() => setEmptyReviewOpen(true)}
             onLearnFromFolder={learnFromThisFolder}
@@ -2424,6 +2824,8 @@ export default function App() {
             notice={settingsNotice}
           />
         ) : null}
+
+        </PanelBoundary>
 
         <PreviewPane
           file={activeFile}
@@ -2445,7 +2847,17 @@ export default function App() {
         <span className="sep" />
         <span className="mono">{rule.mode}</span>
         <span className="sep" />
-        <span>{insights.length} suggestions</span>
+        <span>
+          {insights.length} suggestions
+          {analysing ? (
+            <>
+              {" · "}
+              <span className="analyse-chip" role="status" aria-live="polite">
+                analysing…
+              </span>
+            </>
+          ) : null}
+        </span>
         <span className="spacer" />
 
         {tasks.map((task) => (
@@ -2474,7 +2886,7 @@ export default function App() {
       </footer>
 
       {toast ? (
-        <div className="toast" data-kind={toast.kind} role="status">
+        <div className="toast" data-kind={toast.kind} role="status" aria-live="polite" aria-atomic="true">
           <span className="dot" aria-hidden="true" />
           <span>{toast.message}</span>
           <button className="btn sm ghost" onClick={() => setToast(null)} aria-label="Dismiss">

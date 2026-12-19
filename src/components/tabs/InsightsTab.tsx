@@ -49,6 +49,7 @@ export function InsightsTab({
   onDismiss,
   busy,
   planBusy,
+  analysing = false,
 }: {
   insights: Insight[];
   stats: { files: number; bytes: string; folders: number; reclaimable: string };
@@ -61,6 +62,8 @@ export function InsightsTab({
   onDismiss?: (insight: Insight) => void;
   busy: boolean;
   planBusy: string | null;
+  /** A newer result is being computed; the cards below are the last known ones. */
+  analysing?: boolean;
 }) {
   return (
     <div className="panel">
@@ -71,6 +74,12 @@ export function InsightsTab({
         </span>
         <span className="panel-sub">· what ArrangeIt found in this folder</span>
         <span className="spacer" />
+        {analysing ? (
+          <span className="badge accent" role="status" aria-live="polite">
+            <Spinner />
+            analysing…
+          </span>
+        ) : null}
         <Badge tone={insights.length > 0 ? "accent" : "ok"}>
           {insights.length > 0 ? `${insights.length} suggestions` : "nothing to fix"}
         </Badge>

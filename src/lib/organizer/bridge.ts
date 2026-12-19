@@ -766,6 +766,22 @@ export async function pickFolder(title = "Choose a folder to arrange"): Promise<
   }
 }
 
+/**
+ * "Which of these still exist?" — used to decide whether a persisted History
+ * entry can honestly offer an undo. One call for the whole list: the answer is
+ * about a few dozen paths, not about a folder.
+ */
+export async function pathsExist(paths: string[]): Promise<boolean[]> {
+  if (paths.length === 0) return [];
+  if (isTauri()) {
+    return invokeTauri<boolean[]>("paths_exist", { paths });
+  }
+  const state = disk();
+  const known = new Set(state.files.map((file) => file.path.toLowerCase()));
+  const knownDirs = new Set(state.dirs.map((dir) => `${DEMO_ROOT}\\${dir}`.toLowerCase()));
+  return paths.map((path) => known.has(path.toLowerCase()) || knownDirs.has(path.toLowerCase()));
+}
+
 export async function revealInExplorer(path: string): Promise<void> {
   if (!isTauri()) return;
   try {
