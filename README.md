@@ -25,7 +25,52 @@ Built with **Rust + Tauri 2** for the filesystem work and **React + TypeScript**
     Ctrl+K opens the command palette from anywhere.
 ```
 
-## What's new in 2.8.0 — rules, so the sorting happens before you notice
+## What's new in 2.9.0 — rules that rename, and a rule book you can shape
+
+The rules arrived in 2.8.0. This is the pass that makes them behave like a tool you
+would keep: they can rename a file as they file it, the list is something you can
+edit quickly rather than rebuild, and the rule book travels with your backup.
+
+**A rule can name the file too.** Hazel's best trick, adapted: give a rule a name
+pattern and the file arrives called that — `{date} {name}`, `{year}-{month}
+{kind}-{counter}`, or anything you can see on the file. Extension always stays the
+file's own, so a rename cannot turn a PDF into a picture; characters Windows
+refuses are removed rather than replaced.
+
+**And the rename is part of the same undo.** Renaming happens in place first, then
+the move, and both are recorded as **one** History entry: Ctrl+Z puts the file back
+in its original folder *under its original name*. Not two undos to get one file
+back — the thing the two-step approach in other tools makes you live with.
+
+**Duplicates that would collide are numbered, not lost.** Two scans renamed with
+`{date}` on the same day become `scan.pdf` and `scan (2).pdf`, and a name the disk
+already holds makes that file keep its own name rather than fail. A rename the disk
+refuses never blocks the move.
+
+**A rule never files its own output.** Files already sitting in the folder a rule
+files into are left alone — which also means `{name}` in a rename pattern cannot
+rename a file a little further on every single run.
+
+**Shape the rule book quickly.** Duplicate a rule to start from one that works,
+move rules up and down (first match wins, so the order is part of the rule), and a
+single **Pause all / Resume all** switch for when you want the app quiet but the
+rules kept.
+
+**Know that it is working.** Each rule shows how many files it has filed and when it
+last ran — "12 filed · last 4 min ago" — so a rule that has quietly stopped
+matching is visible instead of silent.
+
+**Your rules travel with your backup.** Settings → Export now includes the rule
+book; importing that file on another machine brings the rules with it, validated on
+the way in.
+
+**Under the hood, two bugs the demo caught.** The browser demo's rename never
+touched its simulated disk, so a renamed file vanished from the next scan; and the
+seed data wrote nested folders with `/` while every lookup spoke `\`. Both are
+fixed, which is why the rename can be tested end to end — file it, check the disk,
+press Ctrl+Z, check it again.
+
+## 2.8.0 — rules, so the sorting happens before you notice
 
 Hazel, File Juggler and File Arbor all solve the same problem in the same shape:
 *when a file that looks like this appears, put it there*. That shape is right, and

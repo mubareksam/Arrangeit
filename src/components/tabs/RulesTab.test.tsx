@@ -8,7 +8,7 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { RulesTab, type RulesTabProps } from "./RulesTab";
-import { evaluateRules, planRule, type AutoRule, type RuleEvaluation } from "../../lib/organizer/rules";
+import { describeRule, evaluateRules, planRule, type AutoRule, type RuleEvaluation } from "../../lib/organizer/rules";
 import type { AppFile } from "../../lib/organizer/types";
 
 const NOW = Date.parse("2026-08-01T00:00:00");
@@ -111,6 +111,23 @@ describe("a rule on the page", () => {
     expect((screen.getByRole("button", { name: "Move Papers to Papers up" }) as HTMLButtonElement).disabled).toBe(true);
   });
 
+  it("can be copied, so the next rule starts from a working one", () => {
+    const props = setup();
+    fireEvent.click(screen.getByRole("button", { name: "Duplicate Papers to Papers" }));
+    const next = (props.onChange as ReturnType<typeof vi.fn>).mock.calls[0][0] as AutoRule[];
+    expect(next.map((rule) => rule.name)).toEqual(["Papers to Papers", "Papers to Papers copy"]);
+    expect(next[1].id).not.toBe(next[0].id);
+    expect(next[1].filed).toBe(0);
+  });
+
+  it("pauses and resumes every rule without losing them", () => {
+    const second: AutoRule = { ...pdfRule, id: "rule-2", name: "Everything else", conditions: [] };
+    const props = setup({ rules: [pdfRule, second] });
+    fireEvent.click(screen.getByRole("button", { name: /Pause all/ }));
+    const paused = (props.onChange as ReturnType<typeof vi.fn>).mock.calls[0][0] as AutoRule[];
+    expect(paused.every((rule) => !rule.enabled)).toBe(true);
+  });
+
   it("can be deleted", () => {
     const props = setup();
     fireEvent.click(screen.getByRole("button", { name: "Delete Papers to Papers" }));
@@ -165,6 +182,19 @@ describe("the editor", () => {
     expect(next).toHaveLength(2);
     expect(next[1].name).toBe("Shots");
     expect(next[1].action).toEqual({ type: "move", folder: "Screenshots" });
+  });
+
+  it("can rename the file as it files it", () => {
+    const props = setup();
+    fireEvent.click(screen.getByRole("button", { name: "Edit Papers to Papers" }));
+    const editor = screen.getByLabelText("Editing Papers to Papers");
+    fireEvent.change(within(editor).getByLabelText("Rename the file to"), {
+      target: { value: "{date} {name}" },
+    });
+    fireEvent.click(within(editor).getByRole("button", { name: /Save rule/ }));
+    const next = (props.onChange as ReturnType<typeof vi.fn>).mock.calls[0][0] as AutoRule[];
+    expect(next[0].rename).toBe("{date} {name}");
+    expect(describeRule(next[0])).toContain("rename it to");
   });
 
   it("edits a rule in place instead of adding another", () => {

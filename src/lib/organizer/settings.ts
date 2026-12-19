@@ -18,6 +18,8 @@
 import type { InsightKind } from "./types";
 import type { StructureTemplate } from "./templates";
 import { forgetHabits, importHabits, readHabits } from "./memory";
+import { readRules, writeRules } from "./rulesStore";
+import { sanitiseRules } from "./rules";
 
 export interface ProtectionEntry {
   id: string;
@@ -202,6 +204,9 @@ export function exportAll(settings: Settings = readSettings()): string {
       exportedAt: new Date().toISOString(),
       settings,
       habits: readHabits(),
+      // Rules are part of what a person has decided about this app, so they travel
+      // with the backup instead of being rebuilt on the next machine.
+      rules: readRules(),
     },
     null,
     2,
@@ -212,6 +217,8 @@ export interface ImportResult {
   ok: boolean;
   error?: string;
   settings?: Settings;
+  /** How many rules came with the file, when it carried any. */
+  rules?: number;
 }
 
 export function importAll(json: string): ImportResult {
@@ -228,7 +235,13 @@ export function importAll(json: string): ImportResult {
   if (!settings) return { ok: false, error: "The file has no settings in it." };
   const saved = writeSettings(merge(defaultSettings(), settings));
   if (isObject(parsed.habits)) importHabits(parsed.habits as Record<string, { folder: string; count: number }>);
-  return { ok: true, settings: saved };
+  let rules: number | undefined;
+  if (Array.isArray((parsed as { rules?: unknown }).rules)) {
+    const incoming = sanitiseRules((parsed as { rules?: unknown }).rules);
+    writeRules(incoming);
+    rules = incoming.length;
+  }
+  return { ok: true, settings: saved, rules };
 }
 
 /** Forget everything learned. Protections and preferences stay unless asked. */

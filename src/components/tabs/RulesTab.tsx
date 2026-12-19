@@ -18,6 +18,7 @@ import {
   KINDS,
   OP_LABEL,
   OPS_BY_FIELD,
+  NAME_TOKENS,
   QUICK_RULES,
   TOKENS,
   describeRule,
@@ -49,6 +50,19 @@ const stamp = (iso: string | null): string => {
   if (Number.isNaN(date.getTime())) return "";
   return `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
 };
+
+/** "3 min ago" — enough to know a rule is working, without a date to decode. */
+function ago(iso?: string): string {
+  if (!iso) return "";
+  const diff = Date.now() - Date.parse(iso);
+  if (!Number.isFinite(diff) || diff < 0) return "";
+  const minutes = Math.round(diff / 60_000);
+  if (minutes < 1) return "just now";
+  if (minutes < 60) return `${minutes} min ago`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 24) return `${hours} h ago`;
+  return `${Math.round(hours / 24)} d ago`;
+}
 
 export interface RulesTabProps {
   rules: AutoRule[];
@@ -140,6 +154,26 @@ export function RulesTab({
     onChange(rules.map((entry) => (entry.id === rule.id ? { ...entry, enabled } : entry)));
   };
 
+  /** A copy is the fastest way to make the next rule — it starts enabled but unused. */
+  const duplicate = (rule: AutoRule) => {
+    const index = rules.findIndex((entry) => entry.id === rule.id);
+    const copy: AutoRule = {
+      ...rule,
+      id: `rule-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+      name: `${rule.name} copy`,
+      createdAt: new Date().toISOString(),
+      lastRun: undefined,
+      filed: 0,
+      conditions: rule.conditions.map((condition, position) => ({ ...condition, id: `c-${position}-${Date.now().toString(36)}` })),
+    };
+    const next = [...rules];
+    next.splice(index + 1, 0, copy);
+    onChange(next);
+  };
+
+  /** One switch for "not right now" that does not lose the rules. */
+  const pauseAll = (paused: boolean) => onChange(rules.map((rule) => ({ ...rule, enabled: !paused })));
+
   /** First match wins, so the order of the list is part of the rule. */
   const move = (rule: AutoRule, by: number) => {
     const from = rules.findIndex((entry) => entry.id === rule.id);
@@ -192,6 +226,15 @@ export function RulesTab({
             ? `Filing without asking, ${AUTO_INTERVALS.find((entry) => entry.id === autoEvery)?.label ?? "periodically"} — every run can be undone from History.`
             : "Rules only run when you press Check now, then File. Nothing happens behind your back."}
         </span>
+        {rules.some((rule) => rule.enabled) ? (
+          <button type="button" className="btn tiny" onClick={() => pauseAll(true)}>
+            <Icon name="pause" /> Pause all
+          </button>
+        ) : rules.length > 0 ? (
+          <button type="button" className="btn tiny" onClick={() => pauseAll(false)}>
+            <Icon name="play" /> Resume all
+          </button>
+        ) : null}
         <select
           aria-label="How often auto mode checks"
           value={autoEvery}
@@ -285,6 +328,9 @@ export function RulesTab({
                     <button type="button" className="iconbtn" onClick={() => startEdit(rule)} aria-label={`Edit ${rule.name}`} title="Edit">
                       <Icon name="pencil" />
                     </button>
+                    <button type="button" className="iconbtn" onClick={() => duplicate(rule)} aria-label={`Duplicate ${rule.name}`} title="Duplicate">
+                      <Icon name="layers" />
+                    </button>
                     <button type="button" className="iconbtn" onClick={() => remove(rule)} aria-label={`Delete ${rule.name}`} title="Delete">
                       <Icon name="trash" />
                     </button>
@@ -303,7 +349,7 @@ export function RulesTab({
                       <span className="dot" aria-hidden="true">
                         ·
                       </span>
-                      {rule.filed} filed
+                      {rule.filed} filed{rule.lastRun ? ` · last ${ago(rule.lastRun)}` : ""}
                     </>
                   ) : null}
                 </p>
@@ -552,8 +598,35 @@ function RuleEditor({
           </p>
         )}
         {rule.action.type === "move" ? (
+          <div className="editor-row">
+            <input
+              className="destinput"
+              aria-label="Rename the file to"
+              placeholder="Rename it — {date} {name} (leave empty to keep the name)"
+              value={rule.rename ?? ""}
+              onChange={(event) => onPatch({ rename: event.target.value })}
+            />
+          </div>
+        ) : null}
+        {rule.action.type === "move" && rule.rename?.trim() ? (
           <p className="tokens">
-            Fill in per file:{" "}
+            Names get:{" "}
+            {NAME_TOKENS.map((token) => (
+              <button
+                key={token.token}
+                type="button"
+                className="token"
+                title={`${token.label} — e.g. ${token.example}`}
+                onClick={() => onPatch({ rename: `${rule.rename ?? ""}${token.token}` })}
+              >
+                {token.token}
+              </button>
+            ))}
+          </p>
+        ) : null}
+        {rule.action.type === "move" ? (
+          <p className="tokens">
+            Folder gets:{" "}
             {TOKENS.map((token) => (
               <button
                 key={token.token}

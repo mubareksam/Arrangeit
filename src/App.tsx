@@ -87,7 +87,14 @@ import {
   type Settings,
 } from "./lib/organizer/settings";
 import { applyTemplate, describeTemplate, learnTemplate, type StructureTemplate } from "./lib/organizer/templates";
-import { evaluateRules, groupRuleMatches, type AutoRule, type RuleEvaluation, type RuleMatch } from "./lib/organizer/rules";
+import {
+  evaluateRules,
+  groupRuleMatches,
+  uniquifyNames,
+  type AutoRule,
+  type RuleEvaluation,
+  type RuleMatch,
+} from "./lib/organizer/rules";
 import {
   readAutoMode,
   readRules,
@@ -138,8 +145,10 @@ import type {
   LogEntry,
   LogKind,
   RenameOptions,
+  RenameRow,
   StylePreset,
   StyleStep,
+  UndoOp,
   UndoRecord,
 } from "./lib/organizer/types";
 import { DEFAULT_SIZE_RANGES, DEFAULT_SMART_OPTIONS, STYLE_PRESETS } from "./lib/organizer/types";
@@ -2366,6 +2375,7 @@ export default function App() {
         let filed = 0;
         let skipped = 0;
         let failed = 0;
+        let renamedCount = 0;
         const lines: string[] = [];
         const filedByRule = new Map<string, number>();
 
@@ -2380,6 +2390,46 @@ export default function App() {
             items = kept;
           }
           if (items.length === 0) continue;
+
+          // A rule that renames does it in place first, then moves: the move command
+          // takes the name it is given, so the renamed file arrives renamed. Both
+          // steps are recorded as one History entry with one undo.
+          const renameOps: UndoOp[] = [];
+          if (job.renames.size > 0) {
+            const wanted = items.map((item) => job.renames.get(item.file.path.toLowerCase()) ?? item.file.name);
+            const settled = uniquifyNames(wanted);
+            const rows: RenameRow[] = [];
+            for (let index = 0; index < items.length; index += 1) {
+              if (settled[index] === items[index].file.name) continue;
+              rows.push({ file: items[index].file, nextName: settled[index], changed: true, conflict: false });
+            }
+            if (rows.length > 0) {
+              await commitRename(rows, false);
+              // A rename can still be refused by the disk; anything that did not
+              // happen keeps its own name and moves anyway.
+              const landed = await pathsExist(
+                rows.map((row) => `${row.file.path.replace(/[^\\]+$/, "")}${row.nextName}`),
+              );
+              const renamed = new Map<string, { name: string; path: string }>();
+              rows.forEach((row, index) => {
+                if (!landed[index]) return;
+                const parent = row.file.path.replace(/[^\\]+$/, "");
+                renamed.set(row.file.path.toLowerCase(), { name: row.nextName, path: `${parent}${row.nextName}` });
+                renameOps.push({ from: row.file.path, to: `${parent}${row.nextName}` });
+              });
+              items = items.map((item) => {
+                const change = renamed.get(item.file.path.toLowerCase());
+                if (!change) return item;
+                return {
+                  ...item,
+                  file: { ...item.file, name: change.name, path: change.path },
+                  targetPath: `${item.targetPath.replace(/[^\\]+$/, "")}${change.name}`,
+                };
+              });
+              renamedCount += renamed.size;
+            }
+          }
+
           const outcome = await executeArrange(items, "move", false, job.root);
           filed += outcome.performed;
           failed += outcome.failures;
@@ -2388,9 +2438,38 @@ export default function App() {
             const ruleId = matches.find((match) => match.file.path === item.file.path)?.rule.id;
             if (ruleId) filedByRule.set(ruleId, (filedByRule.get(ruleId) ?? 0) + 1);
           }
-          pushUndo(outcome.undo, {
-            label: `${outcome.performed} file${outcome.performed === 1 ? "" : "s"} filed by ${job.label}`,
-          });
+
+          const moveOps = outcome.undo?.ops ?? [];
+          if (renameOps.length === 0) {
+            pushUndo(outcome.undo, {
+              label: `${outcome.performed} file${outcome.performed === 1 ? "" : "s"} filed by ${job.label}`,
+            });
+          } else if (outcome.performed > 0) {
+            // One record for the whole job: moves first, then the renames that fed
+            // them, so undo walks back out in the order it came in.
+            const entries = [
+              ...outcome.entries,
+              ...renameOps.map((op) => `${op.from.replace(/^.*\\/, "")}  →  ${op.to.replace(/^.*\\/, "")}`),
+            ];
+            const record: UndoRecord = {
+              id: uid("undo"),
+              at: new Date().toISOString(),
+              kind: "arrange",
+              label: `Filed ${outcome.performed} file${outcome.performed === 1 ? "" : "s"} with ${job.label}`,
+              entries,
+              ops: [...moveOps, ...renameOps],
+            };
+            const undoId = pushUndo(record);
+            if (undoId) {
+              reverters.current.set(undoId, async () => {
+                const result = await revertFiles([...moveOps, ...renameOps]);
+                return {
+                  ok: result.reverted > 0,
+                  detail: `${result.reverted} path${result.reverted === 1 ? "" : "s"} put back`,
+                };
+              });
+            }
+          }
         }
 
         if (batch.recycled.length > 0) {
@@ -2434,6 +2513,7 @@ export default function App() {
 
         const summary = [
           filed > 0 ? `${filed} filed` : "",
+          renamedCount > 0 ? `${renamedCount} renamed` : "",
           skipped > 0 ? `${skipped} skipped (name taken)` : "",
           failed > 0 ? `${failed} could not be filed` : "",
         ]
@@ -2457,7 +2537,20 @@ export default function App() {
         endTask(task);
       }
     },
-    [beginTask, deleteDuplicates, endTask, pushLog, pushUndo, restoreDeleted, root, scanInto, showToast, tauri],
+    [
+      beginTask,
+      commitRename,
+      deleteDuplicates,
+      endTask,
+      pushLog,
+      pushUndo,
+      restoreDeleted,
+      revertFiles,
+      root,
+      scanInto,
+      showToast,
+      tauri,
+    ],
   );
 
   // Auto mode: the same check-then-file loop, on a timer, only while this window is
@@ -2588,7 +2681,13 @@ export default function App() {
       const next = readSettings();
       settingsRef.current = next;
       setSettings(next);
-      const message = `Imported · ${next.protection.entries.length} protections, ${next.templates.length} templates, ${next.empty.keep.length} kept folders`;
+      if (result.rules !== undefined) {
+        // The file carried rules: they are already in storage, so the tab and the
+        // timer pick them up from there.
+        setRules(readRules());
+        setRulePreview(null);
+      }
+      const message = `Imported · ${next.protection.entries.length} protections, ${next.templates.length} templates, ${next.empty.keep.length} kept folders${result.rules ? `, ${result.rules} rules` : ""}`;
       setSettingsNotice(message);
       showToast("Learned data imported");
       pushLog("style", "Imported learned data", message);
