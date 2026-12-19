@@ -10,7 +10,9 @@ import {
   compareFolders,
   comparePlan,
   compareStem,
+  normalizeRoot,
   relativeFolder,
+  sameRoot,
   scorePair,
 } from "./compare";
 import type { AppFile } from "./types";
@@ -194,5 +196,42 @@ describe("compareFolderContents", () => {
     const right = [file("D:\\Backup\\B\\x.jpg", { hash: "1" }), file("D:\\Backup\\B\\z.jpg", { hash: "3" })];
     const folders = compareFolderContents(LEFT, left, RIGHT, right);
     expect(folders.every((folder) => folder.verdict !== "rearranged")).toBe(true);
+  });
+});
+
+describe("normalizeRoot", () => {
+  it("gives one folder one spelling", () => {
+    expect(normalizeRoot("C:\\Backup\\")).toBe("C:\\Backup");
+    expect(normalizeRoot("C:/Backup")).toBe("C:\\Backup");
+    expect(normalizeRoot("C:\\\\Backup\\Photos")).toBe("C:\\Backup\\Photos");
+    expect(normalizeRoot("  C:\\Backup  ")).toBe("C:\\Backup");
+  });
+
+  it("leaves the shortest real roots alone", () => {
+    expect(normalizeRoot("C:\\")).toBe("C:\\");
+    expect(normalizeRoot("\\\\server\\share\\")).toBe("\\\\server\\share");
+    expect(normalizeRoot("D:")).toBe("D:");
+    expect(normalizeRoot("")).toBe("");
+  });
+
+  it("drops verbatim prefixes a picker may add for long paths", () => {
+    expect(normalizeRoot("\\\\?\\C:\\very\\long\\path")).toBe("C:\\very\\long\\path");
+    expect(normalizeRoot("\\\\?\\UNC\\server\\share\\x")).toBe("\\\\server\\share\\x");
+  });
+
+  it("keeps the case the user chose", () => {
+    expect(normalizeRoot("C:\\Photos")).toBe("C:\\Photos");
+  });
+});
+
+describe("sameRoot", () => {
+  it("matches one folder written two ways", () => {
+    expect(sameRoot("C:\\Backup", "c:/backup/")).toBe(true);
+    expect(sameRoot("C:\\Backup", "C:\\Backup")).toBe(true);
+  });
+
+  it("does not match two folders that merely start alike", () => {
+    expect(sameRoot("C:\\Backup", "C:\\Backup2")).toBe(false);
+    expect(sameRoot("C:\\Backup", "D:\\Backup")).toBe(false);
   });
 });

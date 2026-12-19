@@ -1,4 +1,7 @@
+import { useMemo } from "react";
 import type { FolderEntry } from "../../lib/organizer/bridge";
+import { folderName, readFolders } from "../../lib/organizer/folderkind";
+import type { AppFile } from "../../lib/organizer/types";
 import { FOLDER_COLORS, buildDesktopIni, humanBytes, iconFileName } from "../../lib/organizer/engine";
 import { FOLDER_GLYPHS, STYLE_PRESETS, type FolderStyle, type FolderGlyph, type StylePreset, type StyleStep } from "../../lib/organizer/types";
 import { Icon, type IconName } from "../Icon";
@@ -70,6 +73,10 @@ export function FoldersTab({
   activeName,
   onHideToggle,
   styled,
+  files,
+  applied,
+  onRemoveAll,
+  removing,
 }: {
   folders: FolderEntry[];
   styles: Record<string, FolderStyle>;
@@ -92,11 +99,23 @@ export function FoldersTab({
   onHideToggle: (hide: boolean) => void;
   /** Whether the active folder already carries a style. */
   styled: boolean;
+  /** The scan, so the tab can read what each folder is for. */
+  files: AppFile[];
+  /** Folders that really carry a desktop.ini right now. */
+  applied: Set<string>;
+  /** Removes the style from every folder that has one. */
+  onRemoveAll: () => void;
+  /** True while a bulk removal is running. */
+  removing: boolean;
 }) {
   const style = styles[active];
   const activeFolder = folders.find((folder) => folder.path === active);
-  const activeLabel = activeName ?? activeFolder?.name ?? "";
-  const styledCount = folders.filter((folder) => Boolean(styles[folder.path]) && !styles[folder.path].glyph.startsWith("folder")).length;
+  const activeLabel = activeName ?? activeFolder?.name ?? (active ? folderName(active) : "");
+
+  const reads = useMemo(() => readFolders(files, folders.map((folder) => folder.path)), [files, folders]);
+  const read = active ? reads[active] : undefined;
+  const kindPreset = read ? STYLE_PRESETS.find((preset) => preset.id === read.presetId) : undefined;
+  const appliedCount = folders.filter((folder) => applied.has(folder.path)).length;
 
   const fallback: FolderStyle = {
     folder: activeLabel || "Folder",
@@ -121,6 +140,15 @@ export function FoldersTab({
           {autoBusy ? <Spinner /> : <Icon name="sparkles" size={12} />}
           Auto-style
         </button>
+        <button
+          className="btn sm ghost"
+          onClick={onRemoveAll}
+          disabled={!canStyle || appliedCount === 0 || removing}
+          title={appliedCount === 0 ? "No folder styles to remove" : `Remove the style from ${appliedCount} folder${appliedCount === 1 ? "" : "s"}`}
+        >
+          {removing ? <Spinner /> : <Icon name="trash" size={12} />}
+          Remove all{appliedCount > 0 ? ` (${appliedCount})` : ""}
+        </button>
         <button className="btn sm ghost" onClick={onRefresh} disabled={!canStyle}>
           <Icon name="refresh" size={12} /> Explorer
         </button>
@@ -140,25 +168,35 @@ export function FoldersTab({
           />
         ) : (
           <div className="pad stack">
-            <SectionTitle right={<span className="hint tnum">{styledCount}/{folders.length} styled</span>}>
+            <SectionTitle right={<span className="hint tnum">{appliedCount}/{folders.length} styled</span>}>
               Folders
             </SectionTitle>
             <div className="folder-grid">
               {folders.map((folder) => {
-                const folderStyle = styles[folder.name] ?? styles[folder.path];
+                const folderStyle = styles[folder.path];
+                const folderRead = reads[folder.path];
                 return (
                   <button
                     key={folder.path}
                     className="foldertile"
-                    data-active={folder.name === active}
-                    onClick={() => setActive(folder.name)}
-                    title={folder.path}
+                    data-active={folder.path === active}
+                    data-applied={applied.has(folder.path)}
+                    onClick={() => setActive(folder.path)}
+                    title={folderRead ? `${folder.path} — ${folderRead.label}: ${folderRead.evidence}` : folder.path}
                   >
                     <FolderIcon color={folderStyle?.color ?? "#64748b"} glyph={folderStyle?.glyph ?? "folder"} size={34} />
                     <span className="ellipsis" style={{ maxWidth: "100%" }}>
                       {folder.name}
                     </span>
-                    <span className="folder-meta">{folder.files ? `${folder.files} items` : humanBytes(folder.bytes)}</span>
+                    <span className="folder-meta">
+                      {folder.files ? `${folder.files} ${folder.files === 1 ? "item" : "items"}` : humanBytes(folder.bytes)}
+                      {folderRead ? ` · ${folderRead.label}` : ""}
+                    </span>
+                    {applied.has(folder.path) ? (
+                      <span className="folder-done" title="Has a desktop.ini style">
+                        <Icon name="check" size={9} strokeWidth={3} />
+                      </span>
+                    ) : null}
                   </button>
                 );
               })}
@@ -199,6 +237,30 @@ export function FoldersTab({
                     <span className="hint mono ellipsis">{activeFolder?.path ?? active ?? "—"}</span>
                   </div>
                 </div>
+
+                {read && active ? (
+                  <div className="kindcard" data-kind={read.kind}>
+                    <div className="stack-sm" style={{ minWidth: 0 }}>
+                      <span className="kindline">
+                        <span className="kindname">Looks like {read.label}</span>
+                      </span>
+                      <span className="hint ellipsis" title={read.evidence}>
+                        {read.evidence}
+                      </span>
+                    </div>
+                    <span className="spacer" />
+                    {kindPreset ? (
+                      <button
+                        className="btn sm"
+                        onClick={() => onPreset(kindPreset)}
+                        title={`${kindPreset.label}: ${kindPreset.tooltip}`}
+                      >
+                        <Icon name="sparkles" size={11} />
+                        Use {kindPreset.label}
+                      </button>
+                    ) : null}
+                  </div>
+                ) : null}
 
                 <div className="field">
                   <span className="label">Presets</span>
@@ -298,8 +360,14 @@ export function FoldersTab({
                     {busy ? <Spinner /> : <Icon name="check" size={13} />}
                     Apply style
                   </button>
-                  <button className="btn" onClick={onReset} disabled={!active || busy || !canStyle} title="Remove desktop.ini">
-                    <Icon name="undo" size={13} />
+                  <button
+                    className="btn"
+                    onClick={onReset}
+                    disabled={!active || busy || !canStyle || (!styled && !style)}
+                    title="Delete the desktop.ini and restore the default folder icon"
+                  >
+                    <Icon name="trash" size={13} />
+                    Remove style
                   </button>
                 </div>
                 {!canStyle ? <span className="hint">Styling writes real desktop.ini files — desktop app only.</span> : null}

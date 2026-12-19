@@ -25,6 +25,8 @@ import {
 import {
   compareFolders,
   comparePlan as buildComparePlan,
+  normalizeRoot,
+  sameRoot,
   type ComparePlan,
   type CompareReport,
   type CompareSide,
@@ -47,7 +49,6 @@ import {
   applyRename,
   arrangePlan,
   buildInsights,
-  dominantKind,
   filterDuplicateGroups,
   findDuplicates,
   formatDate,
@@ -124,7 +125,8 @@ import type {
   StyleStep,
   UndoRecord,
 } from "./lib/organizer/types";
-import { DEFAULT_SIZE_RANGES, DEFAULT_SMART_OPTIONS } from "./lib/organizer/types";
+import { DEFAULT_SIZE_RANGES, DEFAULT_SMART_OPTIONS, STYLE_PRESETS } from "./lib/organizer/types";
+import { readFolder } from "./lib/organizer/folderkind";
 
 /** The scanner stops here so a runaway folder cannot exhaust memory. */
 const SCAN_LIMIT = 100_000;
@@ -335,6 +337,7 @@ export default function App() {
   );
   const [steps, setSteps] = useState<StyleStep[] | null>(null);
   const [autoBusy, setAutoBusy] = useState(false);
+  const [bulkRemoving, setBulkRemoving] = useState(false);
   const [planBusy, setPlanBusy] = useState<string | null>(null);
 
   const [log, setLog] = useState<LogEntry[]>(() => (tauri ? [] : DEMO_LOG));
@@ -1363,7 +1366,7 @@ export default function App() {
   /** Reads both sides and judges them. Never mutates anything. */
   const handleCompare = useCallback(async () => {
     if (!compareLeft || !compareRight) return;
-    if (compareLeft.toLowerCase() === compareRight.toLowerCase()) {
+    if (sameRoot(compareLeft, compareRight)) {
       showToast("Pick two different folders to compare", "error");
       return;
     }
@@ -1474,15 +1477,36 @@ export default function App() {
 
   const browseCompareSide = useCallback(
     async (side: CompareSide) => {
-      const picked = await pickFolder(`Choose the ${side} folder to compare`);
-      if (!picked) {
-        if (!tauri) showToast("Folder picking needs the desktop app — this is the browser demo.");
+      const other = side === "left" ? compareRight : compareLeft;
+      if (!tauri) {
+        // No native picker in the browser demo, so stand in for it with the demo
+        // tree: the button picks a folder instead of telling the user it cannot.
+        const fallback = folders.find((folder) => !sameRoot(folder.path, other)) ?? folders[0];
+        if (!fallback) {
+          showToast("Nothing to pick yet — open a folder first", "error");
+          return;
+        }
+        const clean = normalizeRoot(fallback.path);
+        if (side === "left") setCompareLeft(clean);
+        else setCompareRight(clean);
+        setCompareReport(null);
+        showToast(`Demo: ${side} is now ${clean} — the desktop app opens a folder dialog here.`);
         return;
       }
-      if (side === "left") setCompareLeft(picked);
-      else setCompareRight(picked);
+
+      const picked = await pickFolder(`Choose the ${side} folder to compare`);
+      if (!picked) {
+        // A cancel and a failed call look identical from here, so say what to do
+        // rather than leaving the field unchanged and the button unexplained.
+        showToast(`No ${side} folder chosen — pick one, or choose from the list`);
+        return;
+      }
+      const clean = normalizeRoot(picked);
+      if (side === "left") setCompareLeft(clean);
+      else setCompareRight(clean);
+      setCompareReport(null);
     },
-    [showToast, tauri],
+    [compareLeft, compareRight, folders, showToast, tauri],
   );
 
   const handleRename = useCallback(async () => {
@@ -1661,8 +1685,11 @@ export default function App() {
     try {
       for (const folder of targets.slice(0, 24)) {
         if (isCancelled(task)) break;
-        const inside = files.filter((file) => file.path.toLowerCase().startsWith(folder.path.toLowerCase() + "\\"));
-        const preset = presetForKind(dominantKind(inside));
+        // Read the folder rather than only counting its dominant extension:
+        // a repo with a package.json is code even if the docs outnumber it.
+        const read = readFolder(files, folder.path);
+        const preset =
+          STYLE_PRESETS.find((entry) => entry.id === read.presetId) ?? presetForKind("other");
         const style: FolderStyle = {
           folder: folder.name,
           path: folder.path,
@@ -1733,6 +1760,13 @@ export default function App() {
         next.delete(activeFolder);
         return next;
       });
+      // Drop the draft too: after removing a style the folder is plain, and the
+      // panel must not keep showing the look that is no longer on disk.
+      setStyles((prev) => {
+        const next = { ...prev };
+        delete next[activeFolder];
+        return next;
+      });
       pushLog("style", `Removed style from ${baseName(activeFolder)}`, result.map((s) => s.command).join(" · "), undoId);
       showToast(`${baseName(activeFolder)} restored to the default folder look`);
     } catch (error) {
@@ -1742,6 +1776,86 @@ export default function App() {
       endTask(task);
     }
   }, [activeFolder, beginTask, endTask, pushLog, pushUndo, registerStyleRevert, root, showToast]);
+
+  /**
+   * Removes the style from every folder that carries one.
+   *
+   * A style is a file on disk (`desktop.ini` plus an `.ico`), so "removing it in
+   * the app" has to mean deleting those files. This walks the folders that are
+   * actually styled, restores each one, and keeps a single undo entry that puts
+   * the previous looks back — not one entry per folder.
+   */
+  const handleRemoveAllStyles = useCallback(async () => {
+    const styledFolders = allFolders.filter((folder) => appliedStyles.has(folder.path));
+    if (styledFolders.length === 0) {
+      showToast("No folder styles to remove");
+      return;
+    }
+    const task = beginTask(`Restoring ${styledFolders.length} folders`);
+    setBulkRemoving(true);
+    const entries: { folderPath: string; previous?: FolderStyle; wasApplied: boolean }[] = [];
+    const commands: string[] = [];
+    let done = 0;
+    let failed = 0;
+    try {
+      for (const folder of styledFolders) {
+        if (isCancelled(task)) break;
+        const previous = stylesRef.current[folder.path];
+        try {
+          const result = await resetFolderStyle(root.replace(/\\+$/, ""), baseName(folder.path), folder.path);
+          commands.push(...result.map((step) => step.command));
+          entries.push({ folderPath: folder.path, previous, wasApplied: true });
+          setStyles((prev) => {
+            const next = { ...prev };
+            delete next[folder.path];
+            return next;
+          });
+          setAppliedStyles((prev) => {
+            const next = new Set(prev);
+            next.delete(folder.path);
+            return next;
+          });
+          done += 1;
+        } catch {
+          failed += 1;
+        }
+      }
+      if (entries.length > 0) {
+        const undoId = pushUndo({
+          id: uid("undo"),
+          kind: "style",
+          label: `Removed the style from ${entries.length} folder${entries.length === 1 ? "" : "s"}`,
+          entries: entries.map((entry) => baseName(entry.folderPath)),
+        });
+        if (undoId) registerStyleRevert(undoId, entries);
+        pushLog(
+          "style",
+          `Removed styles from ${done} folder${done === 1 ? "" : "s"}`,
+          failed ? `${failed} failed` : commands.slice(0, 3).join(" · "),
+          undoId,
+        );
+      }
+      setSteps(null);
+      showToast(
+        `Removed the style from ${done} folder${done === 1 ? "" : "s"}${failed ? ` · ${failed} failed` : ""}`,
+        failed ? "error" : "ok",
+      );
+    } finally {
+      setBulkRemoving(false);
+      endTask(task);
+    }
+  }, [
+    allFolders,
+    appliedStyles,
+    beginTask,
+    endTask,
+    isCancelled,
+    pushLog,
+    pushUndo,
+    registerStyleRevert,
+    root,
+    showToast,
+  ]);
 
   const handleRefreshShell = useCallback(async () => {
     const step = await refreshShell();
@@ -2243,6 +2357,7 @@ export default function App() {
       { id: "rescan", label: "Rescan current folder", group: "Folder", icon: "refresh", keys: "F5", run: runScan },
       { id: "add-folder", label: "Style any folder…", group: "Folder", icon: "plus", run: () => void addStyleFolder() },
       { id: "auto", label: "Auto-style every folder", group: "Folder", icon: "sparkles", run: () => void handleAutoStyle() },
+      { id: "unstyle", label: "Remove every folder style", group: "Folder", icon: "trash", run: () => void handleRemoveAllStyles() },
       { id: "dups", label: "Find duplicates", group: "Actions", icon: "duplicate", run: () => void runDuplicateScan() },
       { id: "dups-keep", label: "Keep one copy per folder", group: "Actions", icon: "duplicate", run: keepOnePerFolder },
       { id: "dry", label: rule.dryRun ? "Turn off dry run" : "Turn on dry run", group: "Actions", icon: "sliders", run: () => setRule({ ...rule, dryRun: !rule.dryRun }) },
@@ -2405,6 +2520,7 @@ export default function App() {
     handleArrange,
     handleAutoStyle,
     handleRefreshShell,
+    handleRemoveAllStyles,
     handleUndo,
     keepOnePerFolder,
     rule,
@@ -2635,19 +2751,19 @@ export default function App() {
             hashed={compareHashed}
             busy={compareBusy}
             report={compareReport}
-            analysable={Boolean(compareLeft && compareRight)}
+            analysable={Boolean(compareLeft && compareRight && !sameRoot(compareLeft, compareRight))}
             plan={comparePreview}
             onLeft={(path) => {
-              setCompareLeft(path);
+              setCompareLeft(normalizeRoot(path));
               setCompareReport(null);
             }}
             onRight={(path) => {
-              setCompareRight(path);
+              setCompareRight(normalizeRoot(path));
               setCompareReport(null);
             }}
             onSwap={() => {
-              setCompareLeft(compareRight);
-              setCompareRight(compareLeft);
+              setCompareLeft(normalizeRoot(compareRight));
+              setCompareRight(normalizeRoot(compareLeft));
               setCompareReport(null);
             }}
             onBrowse={(side) => void browseCompareSide(side)}
@@ -2737,6 +2853,10 @@ export default function App() {
             canStyle={canStyle}
             activeName={activeFolderEntry?.name}
             styled={Boolean(activeFolder) && appliedStyles.has(activeFolder)}
+            files={files}
+            applied={appliedStyles}
+            onRemoveAll={() => void handleRemoveAllStyles()}
+            removing={bulkRemoving}
             onHideToggle={(hide) => {
               if (!activeFolder) return;
               updateStyle(activeFolder, { hideSystemFiles: hide });

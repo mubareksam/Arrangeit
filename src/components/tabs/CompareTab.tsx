@@ -9,9 +9,12 @@
  */
 
 import { useMemo, useState } from "react";
+import { folderName } from "../../lib/organizer/folderkind";
 import {
   FOLDER_VERDICT_META,
   VERDICT_META,
+  normalizeRoot,
+  sameRoot,
   type ComparePlan,
   type CompareReport,
   type CompareSide,
@@ -79,25 +82,53 @@ export function CompareTab({
 }) {
   const [filter, setFilter] = useState<Filter>("all");
 
+  /**
+   * The folders on offer, plus whatever is actually chosen.
+   *
+   * A `<select>` shows the first option whenever its `value` matches none, so a
+   * browsed folder that is not in this list used to make the field display a
+   * *different* folder than the one the app would compare. Every chosen path is
+   * therefore an option, and matching is done on the normalised spelling so
+   * `C:\Backup\` and `C:\Backup` are one folder, not two.
+   */
   const paths = useMemo(() => {
+    const rows: { path: string; label: string; key: string }[] = [];
     const seen = new Set<string>();
-    const rows: { path: string; label: string }[] = [];
-    if (root) {
-      seen.add(root.toLowerCase());
-      rows.push({ path: root, label: `${root}  ·  this folder` });
-    }
-    for (const folder of folders) {
-      if (seen.has(folder.path.toLowerCase())) continue;
-      seen.add(folder.path.toLowerCase());
-      rows.push({ path: folder.path, label: folder.path });
-    }
-    for (const folder of recent) {
-      if (seen.has(folder.toLowerCase())) continue;
-      seen.add(folder.toLowerCase());
-      rows.push({ path: folder, label: `${folder}  ·  recent` });
-    }
+    const add = (path: string, label: string): void => {
+      const clean = normalizeRoot(path);
+      if (!clean) return;
+      const key = clean.toLowerCase();
+      if (seen.has(key)) return;
+      seen.add(key);
+      rows.push({ path: clean, label, key });
+    };
+
+    const label = (path: string, tag?: string): string => {
+      const clean = normalizeRoot(path);
+      return `${folderName(clean) || clean}${tag ? `  ·  ${tag}` : ""}  —  ${clean}`;
+    };
+
+    if (root) add(root, label(root, "this folder"));
+    for (const folder of folders) add(folder.path, label(folder.path));
+    for (const folder of recent) add(folder, label(folder, "recent"));
+    // Anything already chosen must be visible, even when it came from the picker
+    // and sits outside the scanned tree.
+    for (const chosen of [left, right]) if (chosen) add(chosen, label(chosen, "chosen"));
+
     return rows;
-  }, [folders, recent, root]);
+  }, [folders, left, recent, right, root]);
+
+  /** The option that represents this folder — never a near-miss, never blank. */
+  const optionFor = (path: string): string => {
+    if (!path) return "";
+    const key = normalizeRoot(path).toLowerCase();
+    return paths.find((row) => row.key === key)?.path ?? "";
+  };
+
+  const leftValue = optionFor(left);
+  const rightValue = optionFor(right);
+  const bothChosen = Boolean(left && right);
+  const identical = bothChosen && sameRoot(left, right);
 
   const pairs = useMemo(() => {
     if (!report) return [];
@@ -132,10 +163,15 @@ export function CompareTab({
         <div className="field grow">
           <span className="label">Left</span>
           <div className="row" style={{ gap: 4 }}>
-            <select className="input sm grow" value={left} onChange={(event) => onLeft(event.target.value)}>
+            <select
+              className="input sm grow"
+              aria-label="Left folder"
+              value={leftValue}
+              onChange={(event) => onLeft(event.target.value)}
+            >
               <option value="">Choose a folder…</option>
               {paths.map((row) => (
-                <option key={`l-${row.path}`} value={row.path}>
+                <option key={`l-${row.key}`} value={row.path}>
                   {row.label}
                 </option>
               ))}
@@ -150,6 +186,7 @@ export function CompareTab({
               <Icon name="folder" size={12} />
             </button>
           </div>
+          <PickedFolder path={left} />
         </div>
 
         <button
@@ -165,10 +202,15 @@ export function CompareTab({
         <div className="field grow">
           <span className="label">Right</span>
           <div className="row" style={{ gap: 4 }}>
-            <select className="input sm grow" value={right} onChange={(event) => onRight(event.target.value)}>
+            <select
+              className="input sm grow"
+              aria-label="Right folder"
+              value={rightValue}
+              onChange={(event) => onRight(event.target.value)}
+            >
               <option value="">Choose a folder…</option>
               {paths.map((row) => (
-                <option key={`r-${row.path}`} value={row.path}>
+                <option key={`r-${row.key}`} value={row.path}>
                   {row.label}
                 </option>
               ))}
@@ -183,6 +225,7 @@ export function CompareTab({
               <Icon name="folder" size={12} />
             </button>
           </div>
+          <PickedFolder path={right} />
         </div>
 
         <Toggle
@@ -192,11 +235,25 @@ export function CompareTab({
           hint="Hashes make 'identical' a fact instead of an educated guess. Slower on big folders."
         />
 
-        <button className="btn primary sm" type="button" disabled={!analysable || busy} onClick={onCompare}>
+        <button
+          className="btn primary sm"
+          type="button"
+          disabled={!analysable || busy || identical}
+          title={identical ? "Pick two different folders" : undefined}
+          onClick={onCompare}
+        >
           <Icon name="compare" size={12} />
           Compare
         </button>
       </div>
+
+      {identical ? (
+        <p className="compare-warn" role="status">
+          <Icon name="alert" size={12} />
+          Left and right are the same folder. Pick a different one on either side — comparing a folder with itself
+          always says "identical".
+        </p>
+      ) : null}
 
       <div className="panel-body">
         {!report ? (
@@ -399,5 +456,30 @@ function PairRow({ pair }: { pair: FilePair }) {
         </Badge>
       </div>
     </li>
+  );
+}
+
+/**
+ * The folder that is actually selected, said plainly.
+ *
+ * A dropdown clips its text at the end, which is exactly where a folder's own
+ * name lives — so a long path could be selected and still show nothing the eye
+ * can use. This line leads with the name and keeps the path in the title.
+ */
+function PickedFolder({ path }: { path: string }) {
+  if (!path) {
+    return (
+      <span className="picked" data-empty="true">
+        <span className="hint">Nothing chosen yet</span>
+      </span>
+    );
+  }
+  const clean = normalizeRoot(path);
+  return (
+    <span className="picked" title={clean}>
+      <Icon name="check" size={11} />
+      <strong className="ellipsis">{folderName(clean)}</strong>
+      <span className="mono ellipsis">{clean}</span>
+    </span>
   );
 }

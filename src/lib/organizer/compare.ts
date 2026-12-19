@@ -98,6 +98,43 @@ export interface CompareOptions {
 /* Helpers                                                             */
 /* ------------------------------------------------------------------ */
 
+/**
+ * One spelling per folder.
+ *
+ * A folder arrives from three places — the dropdown built from the scan, the
+ * Windows picker, and the "recent folders" list — and they do not agree: the
+ * picker may hand back `C:\Backup\` with a trailing separator, forward slashes,
+ * or a verbatim `\\?\C:\…` path for anything long. Two spellings of one folder
+ * compare as two folders, and a `<select>` whose value matches no option
+ * silently displays the *first* option instead — which is how "it picked the
+ * wrong folder" happens without anyone picking anything wrong.
+ *
+ * This returns the canonical spelling, used both for comparison and for display.
+ * Case is preserved on purpose: Windows ignores it, but showing the user the
+ * case they chose is the honest thing to do, so callers compare with `sameRoot`.
+ */
+export function normalizeRoot(path: string): string {
+  let text = (path ?? "").trim().replace(/\//g, "\\");
+  if (!text) return "";
+
+  // Verbatim prefixes are for the OS, never for the UI.
+  if (/^\\\\\?\\UNC\\/i.test(text)) text = `\\\\${text.slice(8)}`;
+  else if (text.startsWith("\\\\?\\")) text = text.slice(4);
+
+  const unc = text.startsWith("\\\\");
+  const body = (unc ? text.slice(2) : text).replace(/\\{2,}/g, "\\");
+
+  // `C:\` and `\\server\share` are already as short as they get.
+  if (body.length <= 3) return unc ? `\\\\${body}` : body;
+  const trimmed = body.replace(/\\+$/, "");
+  return unc ? `\\\\${trimmed}` : trimmed;
+}
+
+/** The same folder, whatever the picker called it? */
+export function sameRoot(a: string, b: string): boolean {
+  return normalizeRoot(a).toLowerCase() === normalizeRoot(b).toLowerCase();
+}
+
 /** `C:\Root\Photos\2019\a.jpg` + `C:\Root` → `Photos/2019`. */
 export function relativeFolder(path: string, root: string): string {
   const normalized = path.replace(/\\/g, "/");

@@ -11,8 +11,8 @@ Built with **Rust + Tauri 2** for the filesystem work and **React + TypeScript**
   <img src="./docs/brand/lockup-light.png" width="158" align="right" alt="ArrangeIt" />
 </picture>
 
-> ### ⬇ [Download ArrangeIt 2.6.0 for Windows (x64)](https://github.com/mubareksam/Arrangeit/releases/download/v2.6.0/ArrangeIt_2.6.0_x64-setup.exe)
-> Run `ArrangeIt_2.6.0_x64-setup.exe` — no Rust, Node or other tooling required.
+> ### ⬇ [Download ArrangeIt 2.6.1 for Windows (x64)](https://github.com/mubareksam/Arrangeit/releases/download/v2.6.1/ArrangeIt_2.6.1_x64-setup.exe)
+> Run `ArrangeIt_2.6.1_x64-setup.exe` — no Rust, Node or other tooling required.
 > Already on an older version? Just run it: the installer upgrades in place (same app id +
 > install folder), so you never end up with two copies.
 > The build is unsigned, so SmartScreen may ask for **More info → Run anyway**.
@@ -24,6 +24,52 @@ Built with **Rust + Tauri 2** for the filesystem work and **React + TypeScript**
  └───────────────┴────────────────────────────────────────────┴────────────────┘
     Ctrl+K opens the command palette from anywhere.
 ```
+
+## What's fixed in 2.6.1 — Compare picks the folder you chose, and folder styles come off again
+
+2.6.0 shipped Compare with a bug you could see in one click: choose a folder on
+either side and the field could stay empty, or — worse — show a folder you never
+chose. Both had the same cause. The dropdown was built only from the scanned
+tree, and a `<select>` whose value matches none of its options quietly displays
+the first one. So a folder that came from the Windows picker, from the recent
+list, or written with a trailing slash or a different case had no matching
+option: the app held the right path while the screen showed nothing (or the
+wrong folder).
+
+**Compare now says which folder it will read.**
+
+- **Whatever is chosen is on the list.** The picker's folder, a recent folder and
+  the currently selected path are all injected as options, so the field always
+  displays the folder the app will compare.
+- **The name comes first.** A dropdown clips its text at the end, which is where
+  a folder's own name lives — options now read `Inbox — C:\…\Inbox`, and the
+  chosen folder is repeated underneath in plain words with its full path.
+- **One folder has one spelling.** `C:\Backup`, `C:\Backup\` and `c:/backup` are
+  recognised as the same folder before matching, comparing and swapping.
+- **The shell prefixes are dropped.** A long path returned as `\\?\C:\…` is
+  displayed as the path you know.
+- **Same folder on both sides is named, not attempted.** Compare is disabled and
+  the bar says why, instead of scanning one folder twice and calling it identical.
+- **The browser demo can pick a folder.** There is no native dialog there, so the
+  folder button stands in with the demo tree and says so.
+
+**Folder styles: read, then removed when you want them gone.**
+
+- **The app reads what a folder is for.** A new pass over the folder's contents
+  counts the disciplines inside it and weighs marker files — `package.json`,
+  `Cargo.toml`, `*.prproj`, `*.blend` — so a repo full of screenshots is still
+  Code, a photoshoot is Graphics, an edit is Video, a session is Audio, and a
+  drawer of paperwork is Documents. An even split is reported as **Mixed** rather
+  than guessed at. The Styles tab shows *Looks like Code · 24 .ts files ·
+  package.json* and offers the matching preset in one click; Auto-style uses the
+  same reading instead of only counting extensions.
+- **Styles can be taken off.** *Remove style* is now a labelled button (it was an
+  unlabelled undo icon) and *Remove all (n)* restores every styled folder in one
+  action, with one undo entry and one line in History. Removing a style deletes
+  the `desktop.ini` and icon it created and drops the draft from the panel, so
+  what the screen shows and what is on disk agree.
+- **"Styled" now means styled on disk.** Tiles carry a check mark only for
+  folders that really have a `desktop.ini`, and the counter counts those.
 
 ## What's new in 2.6.0 — it cannot go blank any more, and it can compare two folders
 
@@ -52,7 +98,7 @@ because by then the maths was done.
   details*, and writes a line to History. The file list, preview and everything
   else keep working. A blank window is no longer a possible failure mode.
 - **A CI gate stops it coming back.** The installer job now depends on a quality
-  job that runs the type check, 72 tests, and `npm run perf` — a separate gate
+  job that runs the type check, the whole test suite, and `npm run perf` — a separate gate
   that measures tree building, project detection, naming, duplicate clustering and
   insights at 2 000 and 20 000 synthetic files, prints the table it judged, and
   fails the build if any step goes over budget.
@@ -106,7 +152,7 @@ against a project, two drives that are supposed to be copies.
   durability, and the Compare screen driven through jsdom the way a person uses it
   — plus Rust tests for path safety and long paths, and the analysis performance
   gate (`npm run perf`).
-- **One release command.** `npm run release 2.6.0` owns the version string. It
+- **One release command.** `npm run release 2.6.1` owns the version string. It
   writes `package.json`, `Cargo.toml`, `tauri.conf.json`, the About dialog *and* the
   workflow's `tag_name`, refuses to continue when they disagree, refuses to go
   backwards, then runs the type check, the tests and the bundle. The bug that put

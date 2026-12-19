@@ -6,6 +6,7 @@
  */
 
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { CompareTab } from "./CompareTab";
 import { compareFolders, comparePlan } from "../../lib/organizer/compare";
@@ -194,5 +195,77 @@ describe("CompareTab", () => {
     );
     expect(screen.getByText("Pick two folders")).toBeTruthy();
     expect((screen.getByRole("button", { name: /compare/i }) as HTMLButtonElement).disabled).toBe(true);
+  });
+});
+
+describe("choosing the two folders", () => {
+  /** A controlled harness, the way App wires it: the select's value is the state. */
+  function harness(initialLeft = "", initialRight = "") {
+    function Fixture() {
+      const [left, setLeft] = useState(initialLeft);
+      const [right, setRight] = useState(initialRight);
+      return (
+        <CompareTab
+          root="C:\\Main"
+          folders={folders}
+          recent={["E:\\Recent\\Shoot"]}
+          left={left}
+          right={right}
+          hashed
+          busy={false}
+          report={null}
+          analysable={Boolean(left && right)}
+          plan={null}
+          onLeft={setLeft}
+          onRight={setRight}
+          onSwap={vi.fn()}
+          onBrowse={vi.fn()}
+          onHashed={vi.fn()}
+          onCompare={vi.fn()}
+          onKeep={vi.fn()}
+          onConfirm={vi.fn()}
+          onCancelPlan={vi.fn()}
+        />
+      );
+    }
+    render(<Fixture />);
+    return screen.getAllByRole("combobox") as HTMLSelectElement[];
+  }
+
+  it("shows the folder that was picked from the list", () => {
+    const [leftSelect, rightSelect] = harness();
+    fireEvent.change(leftSelect, { target: { value: "C:\\Main\\Docs" } });
+    expect(leftSelect.value).toBe("C:\\Main\\Docs");
+    fireEvent.change(rightSelect, { target: { value: "D:\\Backup" } });
+    expect(rightSelect.value).toBe("D:\\Backup");
+    // The sides stay independent.
+    expect(leftSelect.value).toBe("C:\\Main\\Docs");
+  });
+
+  it("shows a folder picked outside the scanned tree instead of blanking", () => {
+    // A native picker can return any folder; it has no option until we add one.
+    const [leftSelect] = harness("E:\\Elsewhere\\Backup");
+    expect(leftSelect.value).toBe("E:\\Elsewhere\\Backup");
+    expect([...leftSelect.options].some((option) => option.value === "E:\\Elsewhere\\Backup")).toBe(true);
+  });
+
+  it("treats a trailing separator or different case as the same folder", () => {
+    const [leftSelect] = harness("c:\\main\\docs\\");
+    expect(leftSelect.value).toBe("C:\\Main\\Docs");
+    expect([...leftSelect.options].filter((option) => /docs$/i.test(option.value))).toHaveLength(1);
+  });
+
+  it("shows recent folders and lets either side take one", () => {
+    const [leftSelect, rightSelect] = harness();
+    fireEvent.change(rightSelect, { target: { value: "E:\\Recent\\Shoot" } });
+    expect(rightSelect.value).toBe("E:\\Recent\\Shoot");
+    expect(leftSelect.value).toBe("");
+  });
+
+  it("names the mistake when both sides are the same folder", () => {
+    harness("C:\\Main", "c:\\main\\");
+    expect(screen.getByRole("status").textContent).toMatch(/same folder/i);
+    const compare = screen.getByRole("button", { name: /^compare$/i }) as HTMLButtonElement;
+    expect(compare.disabled).toBe(true);
   });
 });

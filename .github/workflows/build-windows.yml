@@ -161,12 +161,12 @@ jobs:
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v2.6.0
-          name: ArrangeIt 2.6.0 (Windows x64)
+          tag_name: v2.6.1
+          name: ArrangeIt 2.6.1 (Windows x64)
           body: |
-            **ArrangeIt 2.6.0** — local-first file organizer for Windows x64.
+            **ArrangeIt 2.6.1** — local-first file organizer for Windows x64.
 
-            Run `ArrangeIt_2.6.0_x64-setup.exe`. It **upgrades 2.5.0 in place**
+            Run `ArrangeIt_2.6.1_x64-setup.exe`. It **upgrades 2.6.0 in place**
             (same app id and install folder — you never end up with two copies).
 
             ### It can no longer go blank, and it can compare two folders
