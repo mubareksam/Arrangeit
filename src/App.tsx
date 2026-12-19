@@ -65,7 +65,15 @@ import { DEMO_FOLDER_STYLES, DEMO_LOG, DEMO_ROOT, MOCK_EMPTY_DIRS, MOCK_FILES, M
 import { recordHabits } from "./lib/organizer/memory";
 import { buildTree, childFolders, parentOf, topSegmentOf } from "./lib/organizer/tree";
 import { emptiedFolders, planFolderMoves, runnableFolderMoves, type FolderStrategy } from "./lib/organizer/folders";
-import { buildHousePlan, houseCreatedFolders, housePathFor, HOUSE_NAME } from "./lib/organizer/house";
+import {
+  buildHousePlan,
+  houseCreatedFolders,
+  housePathFor,
+  HOUSE_NAME,
+  HOUSE_SHAPES,
+  reshapeHouse,
+  type HouseShape,
+} from "./lib/organizer/house";
 import { classifyEmptyFolders } from "./lib/organizer/empty";
 import { detectProjects, scatteredProjects } from "./lib/organizer/projects";
 import { findProtection, protectionLabel } from "./lib/organizer/protections";
@@ -336,6 +344,20 @@ export default function App() {
     tauri ? "" : `${DEMO_ROOT}\\${MOCK_FOLDERS[0]?.name ?? ""}`,
   );
   const [steps, setSteps] = useState<StyleStep[] | null>(null);
+  /** Where the house puts things: one root, areas at the top, or one level. */
+  const [houseShape, setHouseShape] = useState<HouseShape>(() => {
+    const stored = loadPreference<string>("arrangeit.houseShape", "rooted");
+    return (HOUSE_SHAPES.find((shape) => shape.id === stored)?.id ?? "rooted") as HouseShape;
+  });
+
+  const chooseHouseShape = useCallback((shape: HouseShape) => {
+    setHouseShape(shape);
+    try {
+      localStorage.setItem("arrangeit.houseShape", shape);
+    } catch {
+      // A private window without storage still gets the shape for this session.
+    }
+  }, []);
   const [autoBusy, setAutoBusy] = useState(false);
   const [bulkRemoving, setBulkRemoving] = useState(false);
   const [planBusy, setPlanBusy] = useState<string | null>(null);
@@ -830,6 +852,13 @@ export default function App() {
     [files, houseDepth, protectionReasonFor, root, tree],
   );
 
+  /**
+   * The same plan, in the shape the person asked for. Re-shaped rather than
+   * re-planned: the folders, areas and moves stay what they were, only the
+   * paths above them change.
+   */
+  const shapedHouse = useMemo(() => reshapeHouse(housePlan, houseShape, tree), [housePlan, houseShape, tree]);
+
   const plan = useMemo(
     () =>
       arrangePlan(scopedFiles, rule, root, {
@@ -840,13 +869,17 @@ export default function App() {
         respectFolders: rule.respectFolders !== false,
         // Once the house stands, a file run files *into* it instead of opening
         // a new pile at the top.
-        house: housePlan.houseExists ? housePlan.rootRel : undefined,
+        // Once the house stands, a file run files *into* it instead of opening a
+        // new pile at the top. With the "areas at the top" shape there is no root
+        // to wait for: the areas *are* the top level, so every run lands in them.
+        house: houseShape === "areas" ? "" : shapedHouse.houseExists ? shapedHouse.rootRel : undefined,
+        houseShape,
         // v2.5 — the user's protections, and folders a template may force.
         protections: settings.protection.entries,
         inheritProtections: settings.protection.inheritByDefault,
         forceFolders: settings.house.forceFolders,
       }),
-    [housePlan.houseExists, housePlan.rootRel, scopedFiles, rule, root, settings, tree],
+    [houseShape, scopedFiles, rule, root, settings, shapedHouse.houseExists, shapedHouse.rootRel, tree],
   );
   const items = plan.items;
   const summary = useMemo(() => summarizeArrange(items), [items]);
@@ -907,7 +940,7 @@ export default function App() {
   }, [beginTask, endTask, pushLog, pushUndo, root, rule.dryRun, runnableFolders, scanInto, showToast]);
 
   const handleFoldHouse = useCallback(async () => {
-    const folds = housePlan.moves;
+    const folds = shapedHouse.moves;
     if (folds.length === 0) return;
     const task = beginTask(`Folding ${folds.length} folders into ${HOUSE_NAME}`);
     try {
@@ -923,20 +956,20 @@ export default function App() {
           }
         : null;
       const undoId = pushUndo(undo);
-      if (undoId) undoCreated.current.set(undoId, houseCreatedFolders(housePlan));
+      if (undoId) undoCreated.current.set(undoId, houseCreatedFolders(shapedHouse));
       pushLog(
         "arrange",
         `${rule.dryRun ? "Dry run: " : ""}Folded ${outcome.performed || folds.length} folders into ${HOUSE_NAME}`,
-        `${housePlan.areas.map((area) => `${area.name} (${area.folders})`).join(", ")}`,
+        `${shapedHouse.areas.map((area) => `${area.name} (${area.folders})`).join(", ")}`,
         undoId,
       );
       if (!rule.dryRun) {
         await scanInto(root, true);
         showToast(
-          `${folds.length} folders → ${HOUSE_NAME}/ (${housePlan.areas.length} areas) — Ctrl+Z to undo`,
+          `${folds.length} folders → ${shapedHouse.rootRel ? `${shapedHouse.rootRel}/` : "the top level"} (${shapedHouse.areas.length} areas) — Ctrl+Z to undo`,
         );
       } else {
-        showToast(`Dry run — ${folds.length} folders would fold into ${housePlan.areas.length} areas`);
+        showToast(`Dry run — ${folds.length} folders would fold into ${shapedHouse.areas.length} areas`);
       }
     } catch (error) {
       pushLog("error", "Folding the folders failed", String(error));
@@ -944,7 +977,7 @@ export default function App() {
     } finally {
       endTask(task);
     }
-  }, [beginTask, endTask, housePlan, pushLog, pushUndo, root, rule.dryRun, scanInto, showToast]);
+  }, [beginTask, endTask, pushLog, pushUndo, root, rule.dryRun, scanInto, shapedHouse, showToast]);
 
   /**
    * Duplicate detection runs off the render path. On a big folder it is the
@@ -2156,10 +2189,11 @@ export default function App() {
   const previewTemplate = useCallback(
     (template: StructureTemplate) => {
       const applied = applyTemplate(files, template);
-      const houseRoot = housePlan.houseExists ? housePlan.rootRel : undefined;
+      const houseRoot = shapedHouse.houseExists ? shapedHouse.rootRel : undefined;
       const items: ArrangeItem[] = [];
       const created = new Map<string, number>();
-      const path = (folder: string) => (houseRoot ? housePathFor(folder, houseRoot) : folder);
+      const path = (folder: string) =>
+        houseRoot === undefined ? folder : housePathFor(folder, houseRoot, houseShape);
 
       for (const [id, folder] of applied.folders) {
         const file = files.find((entry) => entry.id === id);
@@ -2194,7 +2228,7 @@ export default function App() {
       // Kept for the apply step, so the preview and the action never disagree.
       templateItems.current = items;
     },
-    [files, housePlan.houseExists, housePlan.rootRel, root, tree],
+    [files, houseShape, shapedHouse.houseExists, shapedHouse.rootRel, root, tree],
   );
 
   const applyTemplatePlan = useCallback(async () => {
@@ -2367,15 +2401,19 @@ export default function App() {
       { id: "search", label: "Search files", group: "Actions", icon: "search", keys: "/", run: () => document.getElementById("file-search")?.focus() },
       {
         id: "fold-house",
-        label: housePlan.moves.length > 0 ? `Fold ${housePlan.before} folders into ${HOUSE_NAME}/` : `Open the house (${HOUSE_NAME}/)`,
-        desc: housePlan.moves.length > 0
-          ? `${housePlan.areas.length} areas · one folder at the top`
-          : "Everything at the top already lives in the house",
+        label:
+          shapedHouse.moves.length > 0
+            ? `Fold ${shapedHouse.before} folders into ${shapedHouse.rootRel || "the areas at the top"}`
+            : `Open the house (${shapedHouse.rootRel || "areas"})`,
+        desc:
+          shapedHouse.moves.length > 0
+            ? `${shapedHouse.areas.length} areas · ${HOUSE_SHAPES.find((shape) => shape.id === houseShape)?.label.toLowerCase() ?? "one root"}`
+            : "Everything at the top already lives in the house",
         group: "Actions",
         icon: "layers",
         run: () => {
           setTab("arrange");
-          if (housePlan.moves.length > 0) void handleFoldHouse();
+          if (shapedHouse.moves.length > 0) void handleFoldHouse();
         },
       },
       {
@@ -2724,7 +2762,14 @@ export default function App() {
             folderMoves={folderMoves}
             folderGroups={folderPlan.groups}
             folderStrategy={folderStrategy}
-            housePlan={housePlan}
+            housePlan={shapedHouse}
+            houseShape={houseShape}
+            onHouseShape={chooseHouseShape}
+            root={root}
+            empties={emptyReport.junk}
+            busyEmpty={busy}
+            onRemoveEmpties={(rels) => void removeEmptyFolders(rels)}
+            onReviewEmpties={() => setEmptyReviewOpen(true)}
             houseVisible={houseDepth <= 1}
             onFoldHouse={() => void handleFoldHouse()}
             onFolderStrategy={setFolderStrategy}

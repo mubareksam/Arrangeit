@@ -353,6 +353,19 @@ export const STYLE_PRESETS: StylePreset[] = [
   { id: "backup", label: "Backup", glyph: "shield", color: "#2dd4bf", tooltip: "Recovery copies" },
   { id: "favourites", label: "Favourites", glyph: "star", color: "#eab308", tooltip: "Best of" },
   { id: "ideas", label: "Ideas", glyph: "bolt", color: "#f59e0b", tooltip: "Sparks & drafts" },
+  // A wider palette, added in 2.6.1: one look per thing people actually keep, in
+  // colours that stay legible next to each other instead of eight shades of blue.
+  { id: "footage", label: "Footage", glyph: "film", color: "#fb7185", tooltip: "Camera rolls & B-roll" },
+  { id: "series", label: "Series", glyph: "layers", color: "#e879f9", tooltip: "Episodes & seasons" },
+  { id: "design", label: "Design", glyph: "flame", color: "#f97316", tooltip: "Brand, UI & artwork" },
+  { id: "scenes", label: "3D", glyph: "cloud", color: "#22d3ee", tooltip: "Models, scenes & renders" },
+  { id: "photos", label: "Photos", glyph: "camera", color: "#0ea5e9", tooltip: "Shoots & edits" },
+  { id: "fonts", label: "Fonts", glyph: "book", color: "#c084fc", tooltip: "Type specimens" },
+  { id: "delivery", label: "Delivery", glyph: "plane", color: "#10b981", tooltip: "Sent to the client" },
+  { id: "wip", label: "Work in progress", glyph: "bolt", color: "#fbbf24", tooltip: "Still moving" },
+  { id: "scans", label: "Scans", glyph: "book", color: "#eab308", tooltip: "Paper, scanned" },
+  { id: "screenshots", label: "Screenshots", glyph: "camera", color: "#38bdf8", tooltip: "Screen grabs" },
+  { id: "templates", label: "Templates", glyph: "layers", color: "#5b9dff", tooltip: "Starting points" },
 ];
 
 export interface FolderStyle {

@@ -5,7 +5,8 @@
  */
 
 import { describe, expect, it } from "vitest";
-import { readFolder, readFolders } from "./folderkind";
+import { STYLE_PRESETS } from "./types";
+import { readFolder, readFolders, suggestStyle } from "./folderkind";
 import type { AppFile } from "./types";
 
 let counter = 0;
@@ -138,5 +139,52 @@ describe("readFolder", () => {
     const paths = ["C:\\A\\one", "C:\\A\\two", "C:\\A\\three"];
     const together = readFolders(files, paths);
     for (const path of paths) expect(together[path]).toEqual(readFolder(files, path));
+  });
+});
+
+describe("suggestStyle", () => {
+  const docsFolder = [
+    file("C:\\Root\\Backup 2023\\a.docx"),
+    file("C:\\Root\\Backup 2023\\b.pdf"),
+  ];
+
+  it("lets the folder's own name win over its contents", () => {
+    const read = readFolder(docsFolder, "C:\\Root\\Backup 2023");
+    const style = suggestStyle(read, "Backup 2023");
+    expect(style.presetId).toBe("backup");
+    expect(style.fromName).toBe(true);
+    expect(style.reason).toMatch(/name says/i);
+  });
+
+  it("reads receipts as finance even though they are PDFs", () => {
+    const read = readFolder([file("C:\\Root\\Receipts\\r1.pdf")], "C:\\Root\\Receipts");
+    expect(suggestStyle(read, "Receipts").presetId).toBe("finance");
+  });
+
+  it("falls back to the contents when the name says nothing", () => {
+    const read = readFolder(
+      [file("C:\\Root\\Stuff\\a.psd"), file("C:\\Root\\Stuff\\b.psd"), file("C:\\Root\\Stuff\\c.png")],
+      "C:\\Root\\Stuff",
+    );
+    const style = suggestStyle(read, "Stuff");
+    expect(style.presetId).toBe("images");
+    expect(style.fromName).toBe(false);
+    expect(style.reason).toContain("graphics");
+  });
+
+  it("stays neutral for an even mix rather than guessing", () => {
+    const read = readFolder(
+      [file("C:\\Root\\Mixed\\a.psd"), file("C:\\Root\\Mixed\\b.pdf")],
+      "C:\\Root\\Mixed",
+    );
+    expect(suggestStyle(read, "Mixed").presetId).toBe("projects");
+  });
+
+  it("only suggests presets that exist", () => {
+    const names = ["Backup", "Receipts", "Footage", "Renders", "Fonts", "Scans", "Mixed", "Series", "Games", "Travel"];
+    for (const name of names) {
+      const read = readFolder([file(`C:\\Root\\${name}\\x.pdf`)], `C:\\Root\\${name}`);
+      expect(STYLE_PRESETS.some((preset) => preset.id === suggestStyle(read, name).presetId)).toBe(true);
+    }
   });
 });

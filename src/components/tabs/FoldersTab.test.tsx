@@ -98,19 +98,41 @@ describe("FoldersTab", () => {
     expect(screen.getByText("C:\\Work\\app")).toBeTruthy();
   });
 
-  it("reads what the folder is for and offers the matching style", () => {
+  it("names the best-fitting style and explains why, with one click to use it", () => {
     const { onPreset } = setup();
-    expect(screen.getByText(/Looks like Code/i)).toBeTruthy();
-    expect(screen.getByText(/package\.json/i)).toBeTruthy();
+    expect(screen.getByText(/Best fit/i)).toBeTruthy();
+    // "app" says code; the package.json inside agrees.
+    expect(screen.getByText(/name says code/i)).toBeTruthy();
+    expect(screen.getByText(/Contents: .*package\.json/i)).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: /Use Code/i }));
     expect(onPreset).toHaveBeenCalledWith(STYLE_PRESETS.find((preset) => preset.id === "code"));
   });
 
-  it("reads a photoshoot as Graphics", () => {
+  it("reads a photoshoot as photos", () => {
     setup({ active: "C:\\Work\\Shoot", activeName: "Shoot", styles: {}, styled: false, applied: new Set() });
-    expect(screen.getByText(/Looks like Graphics/i)).toBeTruthy();
+    expect(screen.getByText(/Best fit/i)).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Use Photos/i })).toBeTruthy();
+  });
+
+  it("falls back to what is inside when the name says nothing", () => {
+    setup({
+      folders: [{ name: "Stuff", path: "C:\\Work\\Stuff", files: 2, bytes: 100 }],
+      files: [file("C:\\Work\\Stuff\\a.psd"), file("C:\\Work\\Stuff\\b.psd")],
+      active: "C:\\Work\\Stuff",
+      activeName: "Stuff",
+      styles: {},
+      styled: false,
+      applied: new Set(),
+    });
+    expect(screen.getByText("Looks like Graphics")).toBeTruthy();
     expect(screen.getByRole("button", { name: /Use Images/i })).toBeTruthy();
+  });
+
+  it("marks the suggested preset in the row so it can be found without reading", () => {
+    const { container } = setup();
+    const suggested = container.querySelector(".preset-chip[data-suggested=\"true\"]");
+    expect(suggested?.textContent).toContain("Code");
   });
 
   it("removes the style from the selected folder", () => {

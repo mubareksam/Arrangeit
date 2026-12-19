@@ -11,8 +11,8 @@ Built with **Rust + Tauri 2** for the filesystem work and **React + TypeScript**
   <img src="./docs/brand/lockup-light.png" width="158" align="right" alt="ArrangeIt" />
 </picture>
 
-> ### ⬇ [Download ArrangeIt 2.6.1 for Windows (x64)](https://github.com/mubareksam/Arrangeit/releases/download/v2.6.1/ArrangeIt_2.6.1_x64-setup.exe)
-> Run `ArrangeIt_2.6.1_x64-setup.exe` — no Rust, Node or other tooling required.
+> ### ⬇ [Download ArrangeIt 2.7.0 for Windows (x64)](https://github.com/mubareksam/ArrangeIt/releases/download/v2.7.0/ArrangeIt_2.7.0_x64-setup.exe)
+> Run `ArrangeIt_2.7.0_x64-setup.exe` — no Rust, Node or other tooling required.
 > Already on an older version? Just run it: the installer upgrades in place (same app id +
 > install folder), so you never end up with two copies.
 > The build is unsigned, so SmartScreen may ask for **More info → Run anyway**.
@@ -24,6 +24,40 @@ Built with **Rust + Tauri 2** for the filesystem work and **React + TypeScript**
  └───────────────┴────────────────────────────────────────────┴────────────────┘
     Ctrl+K opens the command palette from anywhere.
 ```
+
+## What's new in 2.7.0 — the folder can be one root, several, or none
+
+**A structure you choose.** Folding a pile of folders used to have exactly one
+answer: everything into `Organised/`, grouped by area. That is a good default, not
+the only shape. The Arrange tab now offers three, and shows where each one puts
+things before anything moves:
+
+- **One root** — `Organised / Media / Footage`: one folder at the top, areas, then
+  leaves. The default, unchanged.
+- **Areas at the top** — `Media / Footage`: no wrapper at all. Good when the folder
+  *is* the workspace and an extra level would only be a click.
+- **One level** — `Organised / Footage`: one folder, and every category directly
+  inside it. Nothing to open twice.
+
+The same shape is used when files are arranged afterwards, so a run does not
+quietly rebuild the layout you just chose. A move that would land on a name that is
+already taken is not attempted — it is listed with the reason instead.
+
+**Empty folders have their own section.** The thing arranging leaves behind is the
+husk: files move out, the folder stays. That review used to live in Settings and an
+insight, which is why people never found it. It now sits on the Arrange tab, under
+the plan: which folders are empty, where each one sits, why, and three ways out —
+remove one, **Remove all**, or open the full review. Removals go to the Recycle
+Bin as one undoable action; folders you keep are never suggested again.
+
+**Styles: more of them, and the right one offered.** The style list grew from 15
+presets to 27 — footage, series, design, 3D, photos, fonts, delivery, work in
+progress, scans, screenshots, templates — in colours chosen to sit legibly next to
+each other rather than eight shades of blue. And the app now picks one for you: a
+folder's **own name** is read first (`Backup 2023` is a backup, `Receipts` is
+finance, `Renders` is finished work), then its contents. The Styles tab says *Best
+fit · Code · its name says code* with the contents underneath, offers it in one
+click, and marks the suggested chip in the row.
 
 ## What's fixed in 2.6.1 — Compare picks the folder you chose, and folder styles come off again
 
@@ -152,7 +186,7 @@ against a project, two drives that are supposed to be copies.
   durability, and the Compare screen driven through jsdom the way a person uses it
   — plus Rust tests for path safety and long paths, and the analysis performance
   gate (`npm run perf`).
-- **One release command.** `npm run release 2.6.1` owns the version string. It
+- **One release command.** `npm run release` owns the version string. It
   writes `package.json`, `Cargo.toml`, `tauri.conf.json`, the About dialog *and* the
   workflow's `tag_name`, refuses to continue when they disagree, refuses to go
   backwards, then runs the type check, the tests and the bundle. The bug that put

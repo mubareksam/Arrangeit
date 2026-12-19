@@ -180,6 +180,50 @@ export interface HousePlan {
   empty?: string;
 }
 
+/**
+ * The shape of the house.
+ *
+ * The trunk is not the only right answer: some people want one folder at the top
+ * (`Organised/Media/Footage`), some want the areas themselves at the top
+ * (`Media/Footage`), and some want a single level they can scan without opening
+ * anything (`Organised/Footage`). Same content, three different structures.
+ */
+export type HouseShape = "rooted" | "areas" | "flat";
+
+export interface HouseShapeDef {
+  id: HouseShape;
+  label: string;
+  blurb: string;
+  /** What the deepest folder will look like, for the picker. */
+  example: string;
+  /** Nothing is created above the areas. */
+  flatTop?: boolean;
+}
+
+export const HOUSE_SHAPES: HouseShapeDef[] = [
+  {
+    id: "rooted",
+    label: "One root",
+    blurb: "Everything lives inside a single folder, grouped by area",
+    example: "Organised / Media / Footage",
+  },
+  {
+    id: "areas",
+    label: "Areas at the top",
+    blurb: "No wrapper — the areas are the top-level folders",
+    example: "Media / Footage",
+    flatTop: true,
+  },
+  {
+    id: "flat",
+    label: "One level",
+    blurb: "A single folder holding every area’s folders, no area layer",
+    example: "Organised / Footage",
+  },
+];
+
+export const HOUSE_SHAPE_BY_ID = new Map(HOUSE_SHAPES.map((shape) => [shape.id, shape]));
+
 export interface HouseOptions {
   /** The scan did not look inside the folders, so only names are known. */
   shallow?: boolean;
@@ -593,7 +637,7 @@ export function buildHousePlan(
  * Without this a file run would open a fresh pile at the top of the root and the
  * house would be a one-off instead of the shape of the folder.
  */
-export function housePathFor(folder: string, houseRoot: string): string {
+export function housePathFor(folder: string, houseRoot: string, shape: HouseShape = "rooted"): string {
   const clean = folder.replace(/\\/g, "/").replace(/^\/+|\/+$/g, "");
   if (!clean) return clean;
   const [top, ...rest] = clean.split("/");
@@ -616,7 +660,10 @@ export function housePathFor(folder: string, houseRoot: string): string {
   // second one with the same name.
   if (leaf && sameWord(top, area.name)) leaf = null;
 
-  return [houseRoot, area.name, ...(leaf ? [leaf] : []), ...rest].join("/");
+  // Flat: one level under the root, so the category — not the area — names the
+  // folder: `Organised/Images`, never `Organised/Media/Images`.
+  const layers = shape === "flat" ? [leaf ?? area.name] : [area.name, ...(leaf ? [leaf] : [])];
+  return [houseRoot, ...layers, ...rest].filter(Boolean).join("/");
 }
 
 /**
@@ -676,6 +723,95 @@ function summarizeHouse(tree: FolderTree, rootRel: string): HouseAreaResult[] {
   return areas.sort(
     (a, b) => HOUSE_AREAS.findIndex((area) => area.id === a.id) - HOUSE_AREAS.findIndex((area) => area.id === b.id),
   );
+}
+
+/**
+ * The same plan in another shape.
+ *
+ * Rather than teach the planner three geometries, the plan is re-shaped after it
+ * is built: the folders, their areas and every move are the same, only the paths
+ * above them change. Any move that would land on a name that is already taken in
+ * the new shape is not attempted — it is recorded with the reason, so the card
+ * can say "kept, the name is taken" instead of a run failing halfway.
+ */
+export function reshapeHouse(plan: HousePlan, shape: HouseShape, tree?: FolderTree): HousePlan {
+  if (shape === "rooted" || !plan.rootRel) return plan;
+
+  const taken = new Set<string>();
+  for (const node of tree?.nodes.values() ?? []) taken.add(lower(node.rel));
+
+  const strip = (rel: string): string => {
+    const key = `${plan.rootRel}/`;
+    return lower(rel).startsWith(lower(key)) ? rel.slice(key.length) : rel;
+  };
+
+  const stays = [...plan.stays];
+  const kept = (rel: string, reason: string): void => {
+    stays.push({ rel, reason });
+  };
+
+  if (shape === "areas") {
+    // `Organised/Media/Footage` → `Media/Footage`. The areas become the top
+    // level, so a move is refused when that name already stands there.
+    const moves = plan.moves.filter((move) => {
+      const target = strip(move.target);
+      const top = target.split("/")[0];
+      if (taken.has(lower(top)) && !lower(move.from).startsWith(lower(`${top}/`))) {
+        kept(move.from, `\u201c${top}\u201d already exists at the top`);
+        return false;
+      }
+      taken.add(lower(target));
+      return true;
+    });
+
+    const renamed = new Set(moves.map((move) => lower(move.target)));
+    return {
+      ...plan,
+      rootName: "",
+      rootRel: "",
+      areas: plan.areas.map((area) => ({
+        ...area,
+        rel: strip(area.rel),
+        leaves: area.leaves.map((leaf) => ({ ...leaf, rel: strip(leaf.rel) })),
+        folders: plan.moves.filter((move) => lower(move.to) === lower(area.rel) && renamed.has(lower(move.target))).length,
+      })),
+      moves: moves.map((move) => ({ ...move, to: strip(move.to), target: strip(move.target) })),
+      stays,
+      after: plan.areas.length,
+      empty: moves.length === 0 ? plan.empty : undefined,
+    };
+  }
+
+  // `flat`: drop the area layer. `Organised/Media/Footage` → `Organised/Footage`;
+  // a folder that was sitting directly in an area keeps its name under the root.
+  const moves = plan.moves.filter((move) => {
+    const target = `${plan.rootRel}/${move.target.split("/").pop()}`;
+    if (taken.has(lower(target))) {
+      kept(move.from, `\u201c${move.target.split("/").pop()}\u201d is already at the top of ${plan.rootRel}`);
+      return false;
+    }
+    taken.add(lower(target));
+    return true;
+  });
+
+  const areas = plan.areas.map((area) => ({
+    ...area,
+    leaves: [],
+    folders: moves.filter((move) => lower(move.target).startsWith(lower(`${plan.rootRel}/`)) && lower(move.to) === lower(area.rel)).length,
+    rel: `${plan.rootRel}/${area.name}`,
+  }));
+
+  return {
+    ...plan,
+    areas,
+    moves: moves.map((move) => {
+      const name = move.target.split("/").pop() ?? move.target;
+      return { ...move, to: plan.rootRel, target: `${plan.rootRel}/${name}` };
+    }),
+    stays,
+    after: 1,
+    empty: moves.length === 0 ? plan.empty : undefined,
+  };
 }
 
 /** The moves that will actually run. */
