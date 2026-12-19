@@ -38,6 +38,7 @@ import { FoldersTab } from "./components/tabs/FoldersTab";
 import { InsightsTab } from "./components/tabs/InsightsTab";
 import { LogTab } from "./components/tabs/LogTab";
 import { RenameTab, type RenameMode } from "./components/tabs/RenameTab";
+import { RulesTab } from "./components/tabs/RulesTab";
 import { Icon } from "./components/Icon";
 import { Spinner } from "./components/ui";
 import {
@@ -86,6 +87,14 @@ import {
   type Settings,
 } from "./lib/organizer/settings";
 import { applyTemplate, describeTemplate, learnTemplate, type StructureTemplate } from "./lib/organizer/templates";
+import { evaluateRules, groupRuleMatches, type AutoRule, type RuleEvaluation, type RuleMatch } from "./lib/organizer/rules";
+import {
+  readAutoMode,
+  readRules,
+  writeAutoMode,
+  writeRules,
+  type AutoMode,
+} from "./lib/organizer/rulesStore";
 import { SettingsTab } from "./components/tabs/SettingsTab";
 import { EmptyReview } from "./components/EmptyReview";
 import { TemplatePreview, type TemplatePlanView } from "./components/TemplatePreview";
@@ -146,6 +155,7 @@ const EMPTY_INSIGHTS: Insight[] = [];
 /** Human names for the panel boundary: "Duplicates could not be drawn". */
 const PANEL_NAMES: Record<TabId, string> = {
   arrange: "Arrange",
+  rules: "Rules",
   compare: "Compare",
   duplicates: "Duplicates",
   rename: "Rename",
@@ -2266,6 +2276,226 @@ export default function App() {
     }
   }, [beginTask, endTask, files, pushLog, pushUndo, root, rule.dryRun, scanInto, showToast]);
 
+  /* ---- v2.8: Rules -------------------------------------------------- */
+
+  // The rule book, and the folder-watching that goes with it. Nothing here runs on
+  // its own: a check is always a read, and filing always goes through the same
+  // executeArrange the Arrange tab uses — so a rule's run is one undo like any other.
+  const [rules, setRules] = useState<AutoRule[]>(() => readRules());
+  const [autoMode, setAutoMode] = useState<AutoMode>(() => readAutoMode());
+  const [rulePreview, setRulePreview] = useState<RuleEvaluation | null>(null);
+  const [rulePreviewAt, setRulePreviewAt] = useState<string | null>(null);
+  const [rulesChecking, setRulesChecking] = useState(false);
+
+  const rulesRef = useRef(rules);
+  rulesRef.current = rules;
+
+  useEffect(() => {
+    writeRules(rules);
+  }, [rules]);
+
+  useEffect(() => {
+    writeAutoMode(autoMode);
+  }, [autoMode]);
+
+  /** Reads every watched folder and asks the rule book what it would do. Read-only. */
+  const checkRules = useCallback(
+    async (silent = false): Promise<RuleEvaluation | null> => {
+      const book = rulesRef.current;
+      const watched = [...new Set(book.filter((rule) => rule.enabled).flatMap((rule) => rule.watch))];
+      if (watched.length === 0) {
+        setRulePreview(null);
+        setRulePreviewAt(null);
+        if (!silent) showToast("No folder is being watched yet — add one to a rule");
+        return null;
+      }
+      setRulesChecking(true);
+      const task = beginTask("Checking rule folders", true);
+      try {
+        const scanned = await Promise.all(
+          watched.map(async (folder) => {
+            const deep = book.some(
+              (rule) => rule.enabled && rule.subfolders && rule.watch.includes(folder),
+            );
+            try {
+              const result = await scanFolder(folder, deep, false);
+              return result.files;
+            } catch {
+              // A watched folder can be a disconnected drive; the rest still counts.
+              return [] as never[];
+            }
+          }),
+        );
+        const seen = new Set<string>();
+        const found = scanned.flat().filter((file) => {
+          const key = file.path.toLowerCase();
+          if (seen.has(key)) return false;
+          seen.add(key);
+          return true;
+        });
+        const evaluation = evaluateRules(book, found, Date.now());
+        setRulePreview(evaluation);
+        setRulePreviewAt(new Date().toISOString());
+        if (!silent) {
+          showToast(
+            evaluation.matches.length === 0
+              ? "Nothing to file — rules are up to date"
+              : `${evaluation.matches.length} file${evaluation.matches.length === 1 ? "" : "s"} ready to file`,
+          );
+        }
+        return evaluation;
+      } catch (error) {
+        pushLog("error", "Rules could not be checked", String(error));
+        if (!silent) showToast("Could not read the watched folders", "error");
+        return null;
+      } finally {
+        endTask(task);
+        setRulesChecking(false);
+      }
+    },
+    [beginTask, endTask, pushLog, showToast],
+  );
+
+  /** Files a set of matches: one call per destination, each with its own undo. */
+  const runRules = useCallback(
+    async (matches: RuleMatch[], label = "Rules") => {
+      if (matches.length === 0) return;
+      const batch = groupRuleMatches(matches);
+      const task = beginTask(`Filing with ${label}`, true);
+      try {
+        let filed = 0;
+        let skipped = 0;
+        let failed = 0;
+        const lines: string[] = [];
+        const filedByRule = new Map<string, number>();
+
+        for (const job of batch.jobs) {
+          let items = job.items;
+          if (job.conflict === "skip") {
+            // "Skip it" means the file already in place wins — checked against the
+            // disk, not against the plan, so a run never guesses.
+            const answers = await pathsExist(items.map((item) => item.targetPath));
+            const kept = items.filter((_, index) => !answers[index]);
+            skipped += items.length - kept.length;
+            items = kept;
+          }
+          if (items.length === 0) continue;
+          const outcome = await executeArrange(items, "move", false, job.root);
+          filed += outcome.performed;
+          failed += outcome.failures;
+          lines.push(...outcome.entries);
+          for (const item of items) {
+            const ruleId = matches.find((match) => match.file.path === item.file.path)?.rule.id;
+            if (ruleId) filedByRule.set(ruleId, (filedByRule.get(ruleId) ?? 0) + 1);
+          }
+          pushUndo(outcome.undo, {
+            label: `${outcome.performed} file${outcome.performed === 1 ? "" : "s"} filed by ${job.label}`,
+          });
+        }
+
+        if (batch.recycled.length > 0) {
+          const paths = batch.recycled.map((match) => match.file.path);
+          const bytes = batch.recycled.reduce((sum, match) => sum + match.file.size, 0);
+          const outcome = await deleteDuplicates(paths, bytes);
+          filed += outcome.deleted;
+          pushUndo(outcome.undo, {
+            reversible: !tauri,
+            label: `${outcome.deleted} file${outcome.deleted === 1 ? "" : "s"} recycled by a rule`,
+            note: tauri ? "Those files are in the Recycle Bin — Windows restores them from there." : undefined,
+          });
+          if (outcome.undo) {
+            reverters.current.set(outcome.undo.id, async () => {
+              const restored = await restoreDeleted(paths);
+              return {
+                ok: restored.restored > 0,
+                detail: `${restored.restored} file${restored.restored === 1 ? "" : "s"} back from the Recycle Bin`,
+              };
+            });
+          }
+          lines.push(`Recycled: ${paths.join(", ")}`);
+        }
+
+        for (const entry of batch.refused) {
+          failed += 1;
+          lines.push(entry.reason);
+        }
+
+        const at = new Date().toISOString();
+        if (filedByRule.size > 0) {
+          setRules((prev) =>
+            prev.map((rule) => {
+              const count = filedByRule.get(rule.id);
+              return count
+                ? { ...rule, lastRun: at, filed: (rule.filed ?? 0) + count }
+                : rule;
+            }),
+          );
+        }
+
+        const summary = [
+          filed > 0 ? `${filed} filed` : "",
+          skipped > 0 ? `${skipped} skipped (name taken)` : "",
+          failed > 0 ? `${failed} could not be filed` : "",
+        ]
+          .filter(Boolean)
+          .join(" · ");
+
+        if (filed > 0) {
+          pushLog("arrange", `${label}: ${summary}`, lines.join(", "));
+          showToast(`${label}: ${summary} — Ctrl+Z to undo`);
+          await scanInto(root, true);
+        } else {
+          pushLog(skipped > 0 || failed > 0 ? "error" : "arrange", `${label}: nothing filed`, lines.join(", "));
+          showToast(summary || "Nothing to file", skipped > 0 || failed > 0 ? "error" : "ok");
+        }
+        setRulePreview(null);
+        setRulePreviewAt(null);
+      } catch (error) {
+        pushLog("error", "A rule could not finish", String(error));
+        showToast("Filing failed — see History", "error");
+      } finally {
+        endTask(task);
+      }
+    },
+    [beginTask, deleteDuplicates, endTask, pushLog, pushUndo, restoreDeleted, root, scanInto, showToast, tauri],
+  );
+
+  // Auto mode: the same check-then-file loop, on a timer, only while this window is
+  // open. The handlers live in a ref so the timer is not rebuilt on every render.
+  const rulesApi = useRef({ check: checkRules, run: runRules });
+  rulesApi.current = { check: checkRules, run: runRules };
+
+  useEffect(() => {
+    if (!autoMode.on) return;
+    let alive = true;
+    let running = false;
+    const tick = async () => {
+      if (running || !alive) return;
+      running = true;
+      try {
+        const evaluation = await rulesApi.current.check(true);
+        if (alive && evaluation && evaluation.matches.length > 0) {
+          await rulesApi.current.run(evaluation.matches, "Auto mode");
+        }
+      } finally {
+        running = false;
+      }
+    };
+    const timer = window.setInterval(() => void tick(), autoMode.every * 1000);
+    void tick();
+    return () => {
+      alive = false;
+      window.clearInterval(timer);
+    };
+  }, [autoMode.every, autoMode.on]);
+
+  // A rule that was just saved or switched on should show its matches immediately.
+  useEffect(() => {
+    if (rules.length === 0) return;
+    const timer = window.setTimeout(() => void checkRules(true), 450);
+    return () => window.clearTimeout(timer);
+  }, [checkRules, rules]);
+
   const removeTemplate = useCallback(
     (id: string) => {
       const current = settingsRef.current;
@@ -2783,6 +3013,25 @@ export default function App() {
               setActiveId(ids[0] ?? null);
               showToast(`“${cluster.label}” — ${ids.length} files selected`);
             }}
+          />
+        ) : null}
+
+        {tab === "rules" ? (
+          <RulesTab
+            rules={rules}
+            onChange={setRules}
+            preview={rulePreview}
+            previewAt={rulePreviewAt}
+            checking={rulesChecking}
+            onCheck={() => void checkRules()}
+            onRun={(matches, label) => void runRules(matches, label)}
+            busy={busy}
+            autoOn={autoMode.on}
+            onAutoOn={(on) => setAutoMode({ ...autoMode, on })}
+            autoEvery={autoMode.every}
+            onAutoEvery={(every) => setAutoMode({ ...autoMode, every })}
+            defaultFolder={root}
+            onPickFolder={pickFolder}
           />
         ) : null}
 

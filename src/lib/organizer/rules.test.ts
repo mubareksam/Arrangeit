@@ -1,0 +1,283 @@
+/**
+ * Rules are the part of the app that acts without being watched, so the tests are
+ * written as the questions a person asks before trusting one: does it catch the
+ * right files, does the first rule win, where does the file actually land, and
+ * what happens when the destination already has that name.
+ */
+
+import { describe, expect, it } from "vitest";
+import {
+  describeRule,
+  evaluateRules,
+  expandTokens,
+  groupRuleMatches,
+  inScope,
+  matchesRule,
+  parseAge,
+  parseSize,
+  planRule,
+  planRuleFile,
+  quickRule,
+  sanitiseRules,
+  validateRule,
+  type AutoRule,
+} from "./rules";
+import type { AppFile } from "./types";
+
+let counter = 0;
+
+function file(path: string, extra: Partial<AppFile> = {}): AppFile {
+  counter += 1;
+  const name = path.slice(path.lastIndexOf("\\") + 1);
+  const dot = name.lastIndexOf(".");
+  return {
+    id: `r${counter}`,
+    name,
+    path,
+    folder: path.slice(0, path.lastIndexOf("\\")).split("\\").pop() ?? "",
+    ext: dot > 0 ? name.slice(dot + 1).toLowerCase() : "",
+    size: 1024,
+    kind: "document",
+    modified: "2026-07-27T10:00:00",
+    ...extra,
+  };
+}
+
+const NOW = Date.parse("2026-08-01T00:00:00");
+
+function rule(partial: Partial<AutoRule> = {}): AutoRule {
+  return {
+    id: "rule-1",
+    name: "PDFs to Papers",
+    enabled: true,
+    watch: ["C:\\Downloads"],
+    subfolders: false,
+    match: "all",
+    conditions: [{ id: "c1", field: "ext", op: "is", value: "pdf" }],
+    action: { type: "move", folder: "Papers" },
+    onConflict: "rename",
+    ...partial,
+  };
+}
+
+describe("parsing what a person typed", () => {
+  it("reads sizes", () => {
+    expect(parseSize("10MB")).toBe(10 * 1024 ** 2);
+    expect(parseSize("2 gb")).toBe(2 * 1024 ** 3);
+    expect(parseSize("900k")).toBe(900 * 1024);
+    expect(parseSize("1048576")).toBe(1048576);
+  });
+
+  it("reads ages, with days as the default", () => {
+    expect(parseAge("30d")).toBe(30 * 86_400_000);
+    expect(parseAge("2w")).toBe(14 * 86_400_000);
+    expect(parseAge("12h")).toBe(12 * 3_600_000);
+    expect(parseAge("45")).toBe(45 * 86_400_000);
+  });
+});
+
+describe("conditions", () => {
+  it("matches a list of extensions, with or without dots", () => {
+    const rule = { conditions: [{ id: "c", field: "ext" as const, op: "is" as const, value: ".pdf, DOCX" }] };
+    expect(matchesRule(file("C:\\a\\x.pdf"), rule as AutoRule, NOW)).toBe(true);
+    expect(matchesRule(file("C:\\a\\x.docx"), rule as AutoRule, NOW)).toBe(true);
+    expect(matchesRule(file("C:\\a\\x.png"), rule as AutoRule, NOW)).toBe(false);
+  });
+
+  it("matches names with contains, starts with and a regex", () => {
+    const f = file("C:\\a\\Invoice-2026-07.pdf");
+    expect(matchesRule(f, rule({ conditions: [{ id: "c", field: "name", op: "contains", value: "invoice" }] }), NOW)).toBe(true);
+    expect(matchesRule(f, rule({ conditions: [{ id: "c", field: "name", op: "startsWith", value: "Invoice" }] }), NOW)).toBe(true);
+    expect(matchesRule(f, rule({ conditions: [{ id: "c", field: "name", op: "matches", value: "^invoice-\\d{4}-\\d{2}\\.pdf$" }] }), NOW)).toBe(true);
+  });
+
+  it("survives a broken regex instead of throwing", () => {
+    const bad = rule({ conditions: [{ id: "c", field: "name", op: "matches", value: "([unclosed" }] });
+    expect(matchesRule(file("C:\\a\\x.pdf"), bad, NOW)).toBe(false);
+    expect(validateRule(bad).some((problem) => /not a valid pattern/.test(problem))).toBe(true);
+  });
+
+  it("compares size and age against the clock it is given", () => {
+    const big = file("C:\\a\\x.pdf", { size: 40 * 1024 ** 2 });
+    expect(matchesRule(big, rule({ conditions: [{ id: "c", field: "size", op: "greaterThan", value: "10MB" }] }), NOW)).toBe(true);
+    const old = file("C:\\a\\x.pdf", { modified: "2026-06-01T00:00:00" });
+    expect(matchesRule(old, rule({ conditions: [{ id: "c", field: "age", op: "olderThan", value: "30d" }] }), NOW)).toBe(true);
+    expect(matchesRule(old, rule({ conditions: [{ id: "c", field: "age", op: "olderThan", value: "90d" }] }), NOW)).toBe(false);
+  });
+
+  it("combines conditions with all and any", () => {
+    const pdf = file("C:\\a\\invoice.pdf");
+    const both = rule({
+      conditions: [
+        { id: "c1", field: "ext", op: "is", value: "pdf" },
+        { id: "c2", field: "name", op: "contains", value: "statement" },
+      ],
+    });
+    expect(matchesRule(pdf, both, NOW)).toBe(false);
+    expect(matchesRule(pdf, { ...both, match: "any" }, NOW)).toBe(true);
+  });
+
+  it("treats an empty rule as 'everything here'", () => {
+    expect(matchesRule(file("C:\\a\\x.png"), rule({ conditions: [] }), NOW)).toBe(true);
+  });
+});
+
+describe("where the file lands", () => {
+  it("uses the watched folder as the base for a relative destination", () => {
+    const match = planRuleFile(rule(), file("C:\\Downloads\\invoice.pdf"), NOW);
+    expect(match?.destination).toBe("C:\\Downloads\\Papers");
+  });
+
+  it("uses an absolute destination as written", () => {
+    const match = planRuleFile(rule({ action: { type: "move", folder: "D:\\Archive\\Papers" } }), file("C:\\Downloads\\a.pdf"), NOW);
+    expect(match?.destination).toBe("D:\\Archive\\Papers");
+  });
+
+  it("fills in dates, kinds and the folder it came from", () => {
+    const photo = file("C:\\Shoots\\img.jpg", { kind: "image", modified: "2026-03-09T12:00:00" });
+    expect(expandTokens("Photos/{year}/{month}", photo, NOW)).toBe("Photos/2026/03");
+    expect(expandTokens("{kind}/{date}", photo, NOW)).toBe("Images/2026-03-09");
+    expect(expandTokens("{parent}/{ext}", photo, NOW)).toBe("Shoots/JPG");
+  });
+
+  it("hangs a rule's relative destination from the watched folder, not the file's", () => {
+    const deep = file("C:\\Downloads\\2026\\invoice.pdf");
+    const match = planRuleFile(rule(), deep, NOW);
+    expect(match?.destination).toBe("C:\\Downloads\\Papers");
+  });
+});
+
+describe("the rule book", () => {
+  it("lets the first matching rule win", () => {
+    const first = rule({ id: "a", name: "Invoices", conditions: [{ id: "c", field: "name", op: "contains", value: "invoice" }], action: { type: "move", folder: "Finance" } });
+    const second = rule({ id: "b", name: "All PDFs" });
+    const evaluation = evaluateRules([first, second], [file("C:\\Downloads\\invoice.pdf"), file("C:\\Downloads\\book.pdf")], NOW);
+    expect(evaluation.matches.map((match) => [match.file.name, match.rule.name])).toEqual([
+      ["book.pdf", "All PDFs"],
+      ["invoice.pdf", "Invoices"],
+    ]);
+    expect(evaluation.unmatched).toBe(0);
+  });
+
+  it("ignores disabled rules and counts what nothing claimed", () => {
+    const evaluation = evaluateRules(
+      [rule({ enabled: false })],
+      [file("C:\\Downloads\\a.pdf"), file("C:\\Downloads\\b.png")],
+      NOW,
+    );
+    expect(evaluation.matches).toHaveLength(0);
+    expect(evaluation.unmatched).toBe(2);
+  });
+
+  it("never plans a file onto itself", () => {
+    const inside = file("C:\\Downloads\\Papers\\a.pdf");
+    const evaluation = evaluateRules([rule()], [inside], NOW);
+    expect(evaluation.matches).toHaveLength(0);
+  });
+
+  it("can send a file to the Recycle Bin instead of filing it", () => {
+    const bins = rule({ action: { type: "recycle" }, conditions: [{ id: "c", field: "ext", op: "is", value: "tmp" }] });
+    const match = planRule(bins, [file("C:\\Downloads\\x.tmp")], NOW)[0];
+    expect(match.rule.action.type).toBe("recycle");
+    expect(match.targetPath).toBe("");
+  });
+
+  it("reports which rules were used and how often", () => {
+    const evaluation = evaluateRules([rule()], [file("C:\\Downloads\\a.pdf"), file("C:\\Downloads\\b.pdf")], NOW);
+    expect(evaluation.used).toHaveLength(1);
+    expect(evaluation.used[0].count).toBe(2);
+  });
+});
+
+describe("rules a person can read and trust", () => {
+  it("describes itself in one line", () => {
+    expect(describeRule(rule())).toBe("If extension is pdf → move it to Papers");
+    expect(describeRule(rule({ action: { type: "recycle" } }))).toContain("Recycle Bin");
+  });
+
+  it("explains what is missing before it can be saved", () => {
+    expect(validateRule(rule({ watch: [], name: " " }))).toEqual(
+      expect.arrayContaining(["Give the rule a name.", "Pick at least one folder to watch."]),
+    );
+    expect(validateRule(rule({ action: { type: "move", folder: "" } }))).toContain("Say where matching files should go.");
+  });
+
+  it("builds a working quick rule for each preset", () => {
+    for (const id of ["images", "documents", "videos", "audio", "archives", "installers", "code"]) {
+      const quick = quickRule(id, "C:\\Downloads");
+      expect(quick.watch).toEqual(["C:\\Downloads"]);
+      expect(quick.conditions[0].value.split(",").length).toBeGreaterThan(3);
+      expect(validateRule(quick)).toEqual([]);
+    }
+  });
+
+  it("drops malformed stored rules instead of trusting them", () => {
+    const stored = sanitiseRules([
+      { id: "ok", name: "Fine", watch: "not-an-array", conditions: [{ field: "ext", op: "is", value: "pdf" }], action: { type: "move", folder: "X" } },
+      { nope: true },
+      null,
+    ]);
+    expect(stored).toHaveLength(1);
+    expect(stored[0].watch).toEqual([]);
+    expect(stored[0].conditions).toHaveLength(1);
+    expect(stored[0].onConflict).toBe("rename");
+  });
+});
+
+describe("a rule only touches what it watches", () => {
+  it("claims files directly in a watched folder", () => {
+    expect(inScope(rule(), file("C:\\Downloads\\a.pdf"))).toBe(true);
+  });
+
+  it("leaves subfolders alone unless the rule says otherwise", () => {
+    const deep = file("C:\\Downloads\\2026\\a.pdf");
+    expect(inScope(rule(), deep)).toBe(false);
+    expect(inScope(rule({ subfolders: true }), deep)).toBe(true);
+  });
+
+  it("ignores folders it does not watch", () => {
+    expect(inScope(rule(), file("C:\\Documents\\a.pdf"))).toBe(false);
+  });
+});
+
+describe("matches become one callable job", () => {
+  it("groups a relative destination under the watched folder", () => {
+    const batch = groupRuleMatches(planRule(rule(), [file("C:\\Downloads\\a.pdf"), file("C:\\Downloads\\b.pdf")], NOW));
+    expect(batch.jobs).toHaveLength(1);
+    expect(batch.jobs[0].root).toBe("C:\\Downloads");
+    expect(batch.jobs[0].targetFolder).toBe("Papers");
+    expect(batch.jobs[0].items.map((item) => item.targetPath)).toEqual([
+      "C:\\Downloads\\Papers\\a.pdf",
+      "C:\\Downloads\\Papers\\b.pdf",
+    ]);
+  });
+
+  it("climbs to the shared folder for an absolute destination", () => {
+    const absolute = rule({ action: { type: "move", folder: "C:\\Users\\Sam\\Documents\\Papers" } });
+    const batch = groupRuleMatches(planRule(absolute, [file("C:\\Downloads\\a.pdf")], NOW));
+    expect(batch.jobs[0].root).toBe("C:\\");
+    expect(batch.jobs[0].targetFolder).toBe("Users\\Sam\\Documents\\Papers");
+  });
+
+  it("keeps rules with different conflict policies apart", () => {
+    const keep = rule({ id: "a", onConflict: "skip" });
+    const rename = rule({ id: "b", onConflict: "rename", conditions: [{ id: "c", field: "ext", op: "is", value: "pdf" }] });
+    const matches = planRule(keep, [file("C:\\Downloads\\a.pdf")], NOW);
+    const batch = groupRuleMatches([...matches, ...planRule(rename, [file("C:\\Downloads\\b.pdf")], NOW)]);
+    expect(batch.jobs).toHaveLength(2);
+  });
+
+  it("separates Recycle Bin matches from moves", () => {
+    const bins = rule({ action: { type: "recycle" }, conditions: [{ id: "c", field: "ext", op: "is", value: "pdf" }] });
+    const batch = groupRuleMatches(planRule(bins, [file("C:\\Downloads\\a.pdf")], NOW));
+    expect(batch.jobs).toHaveLength(0);
+    expect(batch.recycled).toHaveLength(1);
+  });
+
+  it("refuses a destination on another drive with a reason a person can read", () => {
+    const elsewhere = rule({ action: { type: "move", folder: "D:\\Archive" } });
+    const batch = groupRuleMatches(planRule(elsewhere, [file("C:\\Downloads\\a.pdf")], NOW));
+    expect(batch.jobs).toHaveLength(0);
+    expect(batch.refused[0].reason).toMatch(/another drive/);
+  });
+});

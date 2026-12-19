@@ -11,21 +11,67 @@ Built with **Rust + Tauri 2** for the filesystem work and **React + TypeScript**
   <img src="./docs/brand/lockup-light.png" width="158" align="right" alt="ArrangeIt" />
 </picture>
 
-> ### ⬇ [Download ArrangeIt 2.7.0 for Windows (x64)](https://github.com/mubareksam/ArrangeIt/releases/download/v2.7.0/ArrangeIt_2.7.0_x64-setup.exe)
-> Run `ArrangeIt_2.7.0_x64-setup.exe` — no Rust, Node or other tooling required.
+> ### ⬇ [Download ArrangeIt 2.8.0 for Windows (x64)](https://github.com/mubareksam/ArrangeIt/releases/download/v2.8.0/ArrangeIt_2.8.0_x64-setup.exe)
+> Run `ArrangeIt_2.8.0_x64-setup.exe` — no Rust, Node or other tooling required.
 > Already on an older version? Just run it: the installer upgrades in place (same app id +
 > install folder), so you never end up with two copies.
 > The build is unsigned, so SmartScreen may ask for **More info → Run anyway**.
 
 ```
  ┌───────────────┬────────────────────────────────────────────┬────────────────┐
- │  Files        │  Arrange · Compare · Duplicates · Rename   │  Preview       │
- │  virtualised  │  Insights · History · Settings             │  on demand     │
+ │  Files        │  Arrange · Rules · Compare · Duplicates     │  Preview       │
+ │  virtualised  │  Rename · Insights · History · Settings     │  on demand     │
  └───────────────┴────────────────────────────────────────────┴────────────────┘
     Ctrl+K opens the command palette from anywhere.
 ```
 
-## What's new in 2.7.0 — the folder can be one root, several, or none
+## What's new in 2.8.0 — rules, so the sorting happens before you notice
+
+Hazel, File Juggler and File Arbor all solve the same problem in the same shape:
+*when a file that looks like this appears, put it there*. That shape is right, and
+ArrangeIt now has it — with the one thing those tools make you work around. A rule
+here shows you the files it would touch **before** it touches them, every run is a
+single entry in History, and every run is one Ctrl+Z away.
+
+**A rule is a sentence.** *If extension is pdf → move it to Papers.* Press **New
+rule** and build it from conditions that read like English: extension, kind, name
+(contains, starts with, ends with, or a regex), path, size (`10MB`) and age
+(`30d`). Conditions combine with **all** or **any**. The editor says what is wrong
+before it will save — "Say where matching files should go", "30d" is not an age.
+
+**Or start from a preset.** Seven one-click rules watch the folder you are in and
+file images, documents, videos, audio, archives, installers or code. Every part of
+one is editable afterwards; nothing is a black box.
+
+**Nothing moves until you press File.** *Check now* reads every watched folder and
+lists the exact source → destination for each match, in order, with how many files
+are left alone. Press once and the whole thing happens as one action.
+
+**Rules are ordered, and the order is visible.** The first matching rule wins — so
+a rule called *Invoices to Finance* can sit above a general *All PDFs* rule, and
+the list numbers them. Move one up or down with the arrows.
+
+**Folders, subfolders, and where things land.** Each rule watches as many folders
+as you like, with subfolders optional. A destination is relative to the watched
+folder (`Papers`, `Photos/{year}/{month}`) or absolute (`D:\Archive`), and it can
+fill in `{year}`, `{month}`, `{date}`, `{kind}`, `{ext}`, `{name}` and `{parent}`.
+Two files with the same name: keep both (rename the new one) or skip — your choice,
+checked against the disk at run time.
+
+**Or send it to the Recycle Bin.** Same conditions, no destination: files matching
+that rule go to the bin and Windows can put them back.
+
+**Auto mode, on your terms.** Off by default. Switch it on and ArrangeIt checks the
+watched folders every 30 seconds, minute, 5 or 15 minutes — **only while the
+window is open** — and files what it finds. Every run lands in History labelled
+with the rule that did it, and every one can be undone. Nothing here acts on a
+schedule you cannot see, and nothing acts without the preview you can ask for at
+any time.
+
+**Rules stay put.** They live in the app's own storage, are validated on the way
+back in (a broken entry costs you that rule, not the tab), and survive restarts.
+
+## 2.7.0 — the folder can be one root, several, or none
 
 **A structure you choose.** Folding a pile of folders used to have exactly one
 answer: everything into `Organised/`, grouped by area. That is a good default, not

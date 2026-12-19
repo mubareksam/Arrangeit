@@ -4,10 +4,11 @@ import { BrandMark } from "./BrandMark";
 import { Icon, type IconName } from "./Icon";
 import { Kbd, Spinner } from "./ui";
 
-export type TabId = "arrange" | "compare" | "duplicates" | "rename" | "folders" | "insights" | "log" | "settings";
+export type TabId = "arrange" | "rules" | "compare" | "duplicates" | "rename" | "folders" | "insights" | "log" | "settings";
 
 export const TABS: { id: TabId; label: string; icon: IconName }[] = [
   { id: "arrange", label: "Arrange", icon: "sort" },
+  { id: "rules", label: "Rules", icon: "zap" },
   { id: "compare", label: "Compare", icon: "compare" },
   { id: "duplicates", label: "Duplicates", icon: "duplicate" },
   { id: "rename", label: "Rename", icon: "pencil" },
