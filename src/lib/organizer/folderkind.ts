@@ -246,3 +246,91 @@ export function readFolders(files: AppFile[], folderPaths: string[]): Record<str
 
 /** The folder's own name, for labels that must not be a full path. */
 export const folderName = baseNameOf;
+
+/* ------------------------------------------------------------------ */
+/* Which look fits                                                     */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Words in a folder's own name that say more than its contents do.
+ *
+ * `Backup 2023` holds documents; it is not a documents folder. `Receipts` holds
+ * PDFs and scans; it is finance. The name is the user's own word for the thing,
+ * so it wins where it is specific, and the contents decide the rest.
+ */
+const NAME_HINTS: { words: string[]; presetId: string; label: string }[] = [
+  { words: ["backup", "backups", "bak", "restore", "snapshot"], presetId: "backup", label: "a backup" },
+  { words: ["temp", "tmp", "cache", "junk", "trash", "scratch", "old"], presetId: "temp", label: "temporary" },
+  { words: ["invoice", "invoices", "receipt", "receipts", "tax", "taxes", "bank", "finance", "payslip", "payslips"], presetId: "finance", label: "finance" },
+  { words: ["contract", "contracts", "agreement", "agreements", "legal"], presetId: "docs", label: "paperwork" },
+  { words: ["client", "clients", "customer", "customers"], presetId: "projects", label: "client work" },
+  { words: ["footage", "b-roll", "broll", "dailies", "clips", "camera"], presetId: "footage", label: "footage" },
+  { words: ["render", "renders", "export", "exports", "final", "finals", "delivered", "delivery"], presetId: "delivery", label: "finished work" },
+  { words: ["wip", "draft", "drafts", "work in progress", "in progress"], presetId: "wip", label: "work in progress" },
+  { words: ["template", "templates", "preset", "presets"], presetId: "templates", label: "templates" },
+  { words: ["font", "fonts", "type", "typography"], presetId: "fonts", label: "fonts" },
+  { words: ["texture", "textures", "material", "materials", "pattern", "patterns"], presetId: "design", label: "design assets" },
+  { words: ["screenshot", "screenshots", "capture", "captures", "screen grabs"], presetId: "screenshots", label: "screen grabs" },
+  { words: ["scan", "scans", "scanned", "paperwork"], presetId: "scans", label: "scans" },
+  { words: ["archive", "archived", "cold", "cold storage", "older"], presetId: "archive", label: "an archive" },
+  { words: ["music", "song", "songs", "album", "albums", "mix", "mixes", "stems", "sfx", "sound", "sounds", "foley"], presetId: "audio", label: "sound" },
+  { words: ["series", "season", "seasons", "episode", "episodes"], presetId: "series", label: "a series" },
+  { words: ["game", "games", "saves", "savegames", "mods"], presetId: "games", label: "games" },
+  { words: ["travel", "trip", "trips", "flight", "flights", "boarding", "holiday"], presetId: "travel", label: "travel" },
+  { words: ["photo", "photos", "shoot", "shoots", "raw", "jpegs"], presetId: "photos", label: "photos" },
+  { words: ["private", "personal", "secret", "id", "passport", "keys"], presetId: "secure", label: "private" },
+  { words: ["home", "house", "recipes", "family"], presetId: "home", label: "home" },
+  { words: ["project", "projects", "repo", "repos", "src", "code", "app"], presetId: "code", label: "code" },
+  { words: ["reference", "references", "inspiration", "moodboard", "mood"], presetId: "ideas", label: "references" },
+];
+
+const words = (name: string): string[] =>
+  name
+    .toLowerCase()
+    .replace(/[_.-]+/g, " ")
+    .split(/\s+/)
+    .filter(Boolean);
+
+export interface StyleSuggestion {
+  presetId: string;
+  /** Why this look, in the user's own terms. */
+  reason: string;
+  /** True when the name decided it, false when the contents did. */
+  fromName: boolean;
+}
+
+/**
+ * The look that fits this folder best.
+ *
+ * Name first, because a person's own word is the strongest signal there is;
+ * contents second; and when neither speaks, "Projects" — plain and honest, not a
+ * confident guess.
+ */
+export function suggestStyle(read: FolderRead, folderName: string): StyleSuggestion {
+  const tokens = words(folderName);
+  const joined = tokens.join(" ");
+  for (const hint of NAME_HINTS) {
+    for (const word of hint.words) {
+      const hit = word.includes(" ") ? joined.includes(word) : tokens.includes(word) || tokens.includes(`${word}s`);
+      if (!hit) continue;
+      // A name that says "backup" wins over contents that say "documents"; a name
+      // that says "old" only wins when there is content to describe.
+      if (read.files === 0 && hint.presetId === "temp") continue;
+      return { presetId: hint.presetId, reason: `its name says ${hint.label}`, fromName: true };
+    }
+  }
+
+  if (read.kind !== "mixed" && read.files > 0) {
+    return {
+      presetId: read.presetId,
+      reason: `it looks like ${read.label.toLowerCase()} — ${read.evidence}`,
+      fromName: false,
+    };
+  }
+
+  return {
+    presetId: "projects",
+    reason: read.files === 0 ? "nothing inside yet" : "a mix of things, so a neutral look",
+    fromName: false,
+  };
+}

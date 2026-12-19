@@ -16,7 +16,9 @@ import { smartPlan } from "../../lib/organizer/smart";
 import type { ArrangePlan } from "../../lib/organizer/engine";
 import { runnableFolderMoves, type FolderGroup, type FolderMove, type FolderStrategy } from "../../lib/organizer/folders";
 import { forgetHabits } from "../../lib/organizer/memory";
-import type { HousePlan } from "../../lib/organizer/house";
+import { HOUSE_SHAPES, type HousePlan, type HouseShape } from "../../lib/organizer/house";
+import type { EmptyFolder } from "../../lib/organizer/empty";
+import { EmptyCard } from "./EmptyCard";
 import { FoldCard } from "./FoldCard";
 import type { ProjectCluster } from "../../lib/organizer/projects";
 import {
@@ -140,10 +142,17 @@ export function ArrangeTab({
   lastRun,
   onUndo,
   housePlan,
+  houseShape,
+  onHouseShape,
+  root,
   houseVisible,
   onFoldHouse,
   relatedGroups,
   onShowRelated,
+  empties,
+  onRemoveEmpties,
+  onReviewEmpties,
+  busyEmpty,
 }: {
   rule: ArrangeRule;
   /** Files skipped because their folder is on the exclude list. */
@@ -175,12 +184,22 @@ export function ArrangeTab({
   onUndo: () => void;
   /** One folder, six areas: the plan that collapses the whole pile. */
   housePlan: HousePlan;
+  /** The shape the house is being built in: one root, areas at the top, one level. */
+  houseShape: HouseShape;
+  onHouseShape: (shape: HouseShape) => void;
+  /** The folder being arranged, for the empty-folder section. */
+  root: string;
   /** False while browsing deeper inside the house — there is nothing to fold there. */
   houseVisible: boolean;
   onFoldHouse: () => void;
   /** v2.5 — files that belong together across folders. Suggestion only. */
   relatedGroups?: ProjectCluster[];
   onShowRelated?: (cluster: ProjectCluster) => void;
+  /** Folders that hold nothing at any depth — the only ones worth suggesting. */
+  empties?: EmptyFolder[];
+  onRemoveEmpties?: (rels: string[]) => void;
+  onReviewEmpties?: () => void;
+  busyEmpty?: boolean;
 }) {
   const patch = (next: Partial<ArrangeRule>) => setRule({ ...rule, ...next });
   const collisions = items.filter((i) => i.status === "collision").length;
@@ -710,7 +729,41 @@ export function ArrangeTab({
           </div>
         </div>
 
-        {houseVisible ? <FoldCard plan={housePlan} busy={busy} dryRun={rule.dryRun} onFold={onFoldHouse} /> : null}
+        {houseVisible ? (
+          <>
+            <div className="shaperow" role="group" aria-label="Folder structure">
+              <span className="label">
+                <Icon name="layers" size={11} /> Structure
+              </span>
+              {HOUSE_SHAPES.map((shape) => (
+                <button
+                  key={shape.id}
+                  className="shape"
+                  data-active={houseShape === shape.id}
+                  aria-pressed={houseShape === shape.id}
+                  onClick={() => onHouseShape(shape.id)}
+                  title={shape.blurb}
+                >
+                  <strong>{shape.label}</strong>
+                  <span className="shape-example mono">{shape.example}</span>
+                </button>
+              ))}
+              <span className="spacer" />
+              <span className="hint ellipsis">
+                {HOUSE_SHAPES.find((shape) => shape.id === houseShape)?.blurb}
+              </span>
+            </div>
+            <FoldCard plan={housePlan} busy={busy} dryRun={rule.dryRun} onFold={onFoldHouse} />
+          </>
+        ) : null}
+
+        <EmptyCard
+          empties={empties ?? []}
+          busy={Boolean(busyEmpty)}
+          root={root}
+          onRemove={onRemoveEmpties}
+          onReview={onReviewEmpties}
+        />
 
         {relatedGroups && relatedGroups.length > 0 ? (
           <div className="relatedcard">

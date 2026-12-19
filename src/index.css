@@ -4894,3 +4894,152 @@ button.brand:focus-visible {
 .kindcard[data-kind="archives"] {
   border-left-color: #94a3b8;
 }
+
+/* Structure picker: three shapes, each showing where the folders end up. */
+.shaperow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding: 8px 10px;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--r-sm);
+  background: color-mix(in srgb, var(--surface-2) 40%, transparent);
+}
+
+.shape {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 5px 9px;
+  border: 1px solid var(--border-soft);
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-2);
+  font-size: 11px;
+  line-height: 1.25;
+  transition: border-color 0.15s, background 0.15s, color 0.15s;
+}
+
+.shape:hover {
+  border-color: color-mix(in srgb, var(--accent) 40%, var(--border));
+  color: var(--text);
+}
+
+.shape[data-active="true"] {
+  border-color: color-mix(in srgb, var(--accent) 60%, transparent);
+  background: var(--accent-soft);
+  color: var(--text);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 22%, transparent);
+}
+
+.shape strong {
+  font-weight: 620;
+  font-size: 11px;
+}
+
+.shape-example {
+  font-size: 10px;
+  color: var(--text-3);
+  letter-spacing: -0.01em;
+}
+
+/* Empty folders, on the Arrange tab. */
+.emptycard {
+  margin: 10px 12px 0;
+  border: 1px solid var(--border-soft);
+  border-left: 2px solid var(--warn);
+  border-radius: var(--r-sm);
+  background: color-mix(in srgb, var(--surface-2) 35%, transparent);
+}
+
+.emptycard[data-empty] {
+  border-left-color: color-mix(in srgb, var(--ok) 60%, transparent);
+}
+
+.emptycard-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 10px;
+  border-bottom: 1px solid var(--border-soft);
+}
+
+.emptycard-body {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 10px;
+}
+
+.emptycard-none {
+  display: block;
+  padding: 8px 10px;
+}
+
+.emptyrow {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 11px;
+  color: var(--text-2);
+  min-width: 0;
+}
+
+.emptyrow svg {
+  flex: none;
+  color: var(--text-3);
+}
+
+.emptyrow-name {
+  flex: 0 0 auto;
+  max-width: 34%;
+  font-weight: 600;
+  color: var(--text-1);
+}
+
+.emptyrow-path {
+  flex: 0 1 auto;
+  max-width: 30%;
+  font-size: 10px;
+  color: var(--text-3);
+}
+
+.emptyrow-why {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--text-3);
+}
+
+.emptyrow .iconbtn {
+  flex: none;
+  opacity: 0.65;
+}
+
+.emptyrow:hover .iconbtn {
+  opacity: 1;
+}
+
+/* The suggested look: named, explained, and marked where it sits in the row. */
+.kindfit {
+  font-weight: 600;
+  color: var(--accent);
+}
+
+.kindevidence {
+  font-size: 10px;
+  opacity: 0.85;
+}
+
+.preset-chip[data-suggested="true"] {
+  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 18%, transparent);
+}
+
+.preset-chip[data-suggested="true"]::after {
+  content: "★";
+  margin-left: 4px;
+  font-size: 9px;
+  color: var(--accent);
+}

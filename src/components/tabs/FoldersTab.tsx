@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import type { FolderEntry } from "../../lib/organizer/bridge";
-import { folderName, readFolders } from "../../lib/organizer/folderkind";
+import { folderName, readFolders, suggestStyle } from "../../lib/organizer/folderkind";
 import type { AppFile } from "../../lib/organizer/types";
 import { FOLDER_COLORS, buildDesktopIni, humanBytes, iconFileName } from "../../lib/organizer/engine";
 import { FOLDER_GLYPHS, STYLE_PRESETS, type FolderStyle, type FolderGlyph, type StylePreset, type StyleStep } from "../../lib/organizer/types";
@@ -114,7 +114,9 @@ export function FoldersTab({
 
   const reads = useMemo(() => readFolders(files, folders.map((folder) => folder.path)), [files, folders]);
   const read = active ? reads[active] : undefined;
-  const kindPreset = read ? STYLE_PRESETS.find((preset) => preset.id === read.presetId) : undefined;
+  // Name first, contents second — the look that fits this folder best.
+  const suggestion = read ? suggestStyle(read, activeLabel || folderName(active || "")) : undefined;
+  const kindPreset = suggestion ? STYLE_PRESETS.find((preset) => preset.id === suggestion.presetId) : undefined;
   const appliedCount = folders.filter((folder) => applied.has(folder.path)).length;
 
   const fallback: FolderStyle = {
@@ -242,18 +244,26 @@ export function FoldersTab({
                   <div className="kindcard" data-kind={read.kind}>
                     <div className="stack-sm" style={{ minWidth: 0 }}>
                       <span className="kindline">
-                        <span className="kindname">Looks like {read.label}</span>
+                        <span className="kindname">
+                          {suggestion?.fromName ? "Best fit" : `Looks like ${read.label}`}
+                          {suggestion && kindPreset ? <span className="kindfit"> · {kindPreset.label}</span> : null}
+                        </span>
                       </span>
-                      <span className="hint ellipsis" title={read.evidence}>
-                        {read.evidence}
+                      <span className="hint ellipsis" title={suggestion?.reason ?? read.evidence}>
+                        {suggestion?.reason ?? read.evidence}
                       </span>
+                      {suggestion?.fromName ? (
+                        <span className="hint ellipsis kindevidence" title={read.evidence}>
+                          Contents: {read.evidence}
+                        </span>
+                      ) : null}
                     </div>
                     <span className="spacer" />
                     {kindPreset ? (
                       <button
                         className="btn sm"
                         onClick={() => onPreset(kindPreset)}
-                        title={`${kindPreset.label}: ${kindPreset.tooltip}`}
+                        title={`${kindPreset.label}: ${kindPreset.tooltip} — ${suggestion?.reason ?? ""}`}
                       >
                         <Icon name="sparkles" size={11} />
                         Use {kindPreset.label}
@@ -270,8 +280,9 @@ export function FoldersTab({
                         key={preset.id}
                         className="preset-chip"
                         data-active={current.glyph === preset.glyph}
+                        data-suggested={kindPreset?.id === preset.id}
                         onClick={() => onPreset(preset)}
-                        title={preset.tooltip}
+                        title={kindPreset?.id === preset.id ? `${preset.tooltip} — suggested for this folder` : preset.tooltip}
                         disabled={!active}
                       >
                         <span className="dot" style={{ background: preset.color }}>

@@ -40,7 +40,7 @@ import {
   type MergeNote,
   type ReuseNote,
 } from "./tree";
-import { housePathFor } from "./house";
+import { housePathFor, type HouseShape } from "./house";
 import { protectionOf } from "./protected";
 import { findProtection, protectionReason } from "./protections";
 import { detectNamingIssues } from "./naming";
@@ -417,6 +417,8 @@ export interface ArrangePlanOptions {
    * of opening a new pile next to it.
    */
   house?: string;
+  /** The shape of the house the files are written into (default: one root). */
+  houseShape?: HouseShape;
   /**
    * v2.5 — the user's own protected folders. A file inside one is left where it
    * is and reported in `protectedFiles` with the reason the user typed.
@@ -549,9 +551,10 @@ export function arrangePlan(
   /* ---- 2. what each file wants ------------------------------------ */
 
   let raw = rawFolders(movable, rule);
-  if (options.house) {
+  // `""` is a real answer here: the areas themselves stand at the top.
+  if (options.house !== undefined) {
     const housed = new Map<string, string>();
-    for (const [id, folder] of raw) housed.set(id, housePathFor(folder, options.house));
+    for (const [id, folder] of raw) housed.set(id, housePathFor(folder, options.house, options.houseShape));
     raw = housed;
   }
 

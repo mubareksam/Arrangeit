@@ -11,6 +11,7 @@ import { classifyEmptyFolders } from "./empty";
 import { buildTree } from "./tree";
 import { detectNamingIssues } from "./naming";
 import { detectProjects, projectKey, scatteredProjects } from "./projects";
+import { buildHousePlan, reshapeHouse } from "./house";
 import { findProtection, protectionLabel } from "./protections";
 import { clearSettingsCache, defaultSettings, exportAll, importAll, readSettings, writeSettings } from "./settings";
 import type { AppFile } from "./types";
@@ -183,5 +184,56 @@ describe("settings", () => {
     expect(result.ok).toBe(false);
     clearSettingsCache();
     expect(readSettings().learning.templateThreshold).toBe(0.9);
+  });
+});
+
+describe("house shapes", () => {
+  const files = [
+    file("C:\\Root\\sfx typo\\a.wav", { kind: "audio" }),
+    file("C:\\Root\\sfx fx\\b.wav", { kind: "audio" }),
+    file("C:\\Root\\invoices\\c.pdf", { kind: "document" }),
+    file("C:\\Root\\site\\d.ts", { kind: "code" }),
+  ];
+  const tree = buildTree(files, ROOT);
+  const plan = buildHousePlan(files, ROOT, tree);
+
+  it("stands one root by default: Organised/Area/Leaf", () => {
+    const targets = plan.moves.map((move) => move.target).sort();
+    expect(targets.every((target) => target.startsWith("Organised/"))).toBe(true);
+    expect(targets.some((target) => target.split("/").length >= 2)).toBe(true);
+  });
+
+  it("can put the areas themselves at the top", () => {
+    const shaped = reshapeHouse(plan, "areas", tree);
+    expect(shaped.rootRel).toBe("");
+    expect(shaped.moves.length).toBeGreaterThan(0);
+    for (const move of shaped.moves) {
+      expect(move.target.startsWith("Organised/")).toBe(false);
+      expect(move.to.startsWith("Organised/")).toBe(false);
+    }
+    // Every area is still represented.
+    const tops = new Set(shaped.moves.map((move) => move.target.split("/")[0]));
+    expect([...tops].every((top) => plan.areas.some((area) => area.name === top))).toBe(true);
+  });
+
+  it("can flatten to one level under the root", () => {
+    const shaped = reshapeHouse(plan, "flat", tree);
+    expect(shaped.moves.length).toBeGreaterThan(0);
+    for (const move of shaped.moves) {
+      expect(move.to).toBe("Organised");
+      expect(move.target.split("/")).toHaveLength(2);
+    }
+    expect(shaped.areas.every((area) => area.leaves.length === 0)).toBe(true);
+  });
+
+  it("refuses a move that would land on a name that is already there", () => {
+    const clashTree = buildTree([...files, file("C:\\Root\\Media\\old.mp4", { kind: "video" })], ROOT);
+    const clashPlan = buildHousePlan([...files, file("C:\\Root\\Media\\old.mp4", { kind: "video" })], ROOT, clashTree);
+    const shaped = reshapeHouse(clashPlan, "areas", clashTree);
+    expect(shaped.stays.some((stay) => /already exists at the top/.test(stay.reason))).toBe(true);
+  });
+
+  it("leaves the rooted plan untouched", () => {
+    expect(reshapeHouse(plan, "rooted", tree)).toBe(plan);
   });
 });

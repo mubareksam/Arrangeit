@@ -166,13 +166,33 @@ jobs:
         if: github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v2.6.1
-          name: ArrangeIt 2.6.1 (Windows x64)
+          tag_name: v2.7.0
+          name: ArrangeIt 2.7.0 (Windows x64)
           body: |
-            **ArrangeIt 2.6.1** — local-first file organizer for Windows x64.
+            **ArrangeIt 2.7.0** — local-first file organizer for Windows x64.
 
-            Run `ArrangeIt_2.6.1_x64-setup.exe`. It **upgrades 2.6.0 in place**
+            Run `ArrangeIt_2.7.0_x64-setup.exe`. It **upgrades 2.6.1 in place**
             (same app id and install folder — you never end up with two copies).
+
+            ### New in 2.7.0: the folder can be one root, several, or none
+
+            - **Choose the structure.** Folding a pile of folders used to have one
+              answer — everything into `Organised/`. The Arrange tab now offers
+              three, previewed before anything moves: *one root*
+              (`Organised/Media/Footage`), *areas at the top* (`Media/Footage`), and
+              *one level* (`Organised/Footage`). The choice also governs where later
+              file runs land, and a move that would land on a taken name is listed
+              with the reason instead of attempted.
+            - **Empty folders, on the Arrange tab.** Which folders hold nothing at
+              any depth, where each one sits and why — remove one, remove all, or
+              open the full review. Removals go to the Recycle Bin as one undoable
+              action, and folders you keep are never suggested again.
+            - **More styles, and the right one offered.** 27 presets instead of 15
+              (footage, series, design, 3D, photos, fonts, delivery, work in
+              progress, scans, screenshots, templates), in colours that sit legibly
+              together. The app reads a folder's own name first and its contents
+              second, then shows *Best fit · Code* with the reason and one click to
+              use it.
 
             ### Fixed in 2.6.1: Compare picks the folder you chose
 
@@ -238,7 +258,7 @@ jobs:
               and accent meet 4.5:1.
 
             ### Under the hood
-            106 frontend tests (planners, comparison engine, folder reading,
+            125 frontend tests (planners, comparison engine, folder reading,
             durability, the Compare and Styles screens) and Rust tests for path
             safety and long paths, plus a CI quality job that gates this installer.
             `npm run release` owns the version string and refuses to build when the
