@@ -13,7 +13,7 @@
  * evaluated against a scan and against a preview with the same answer.
  */
 
-import type { AppFile, ArrangeItem, FileKind } from "./types";
+import type { AppFile, ArrangeItem, FileKind, UndoRecord } from "./types";
 
 export type RuleField = "ext" | "kind" | "name" | "path" | "size" | "age";
 
@@ -572,6 +572,144 @@ export function groupRuleMatches(matches: RuleMatch[]): RuleBatch {
   }
 
   return { jobs: [...jobs.values()], recycled, refused };
+}
+
+/* ------------------------------------------------------------------ */
+/* Rules learned from what you already do by hand                      */
+/* ------------------------------------------------------------------ */
+
+export interface RuleSuggestion {
+  id: string;
+  /** The extensions that keep ending up together. */
+  exts: string[];
+  /** Absolute destination folder. */
+  destination: string;
+  /** What the rule would carry as its destination (relative inside the root). */
+  folder: string;
+  /** How many files went there by hand. */
+  count: number;
+  /** Ready to add — the same shape the editor produces. */
+  rule: AutoRule;
+}
+
+/** A habit is worth a rule at three: one move is a decision, three is a pattern. */
+export const SUGGESTION_THRESHOLD = 3;
+
+const extsOf = (paths: string[]): Set<string> =>
+  new Set(
+    paths
+      .map((path) => {
+        const name = path.slice(path.lastIndexOf("\\") + 1);
+        const dot = name.lastIndexOf(".");
+        return dot > 0 ? name.slice(dot + 1).toLowerCase() : "";
+      })
+      .filter(Boolean),
+  );
+
+const folderOf = (path: string): string => normalise(path).split("\\").slice(0, -1).join("\\");
+
+/** Does an existing rule already send these extensions there? */
+function alreadyCovered(existing: AutoRule[], ext: string, destination: string): boolean {
+  const target = destination.toLowerCase();
+  return existing.some((rule) => {
+    if (rule.action.type !== "move") return false;
+    const ruleFolder = normalise(rule.action.folder);
+    const pointsThere =
+      ruleFolder.toLowerCase() === target || target.toLowerCase().endsWith(`\\${ruleFolder.toLowerCase()}`) || isAbsolute(rule.action.folder) && ruleFolder.toLowerCase() === target;
+    if (!pointsThere) return false;
+    return rule.conditions.some(
+      (condition) => condition.field === "ext" && list(condition.value).includes(ext),
+    );
+  });
+}
+
+/**
+ * The rules a person would have written if they had the time.
+ *
+ * Every arrange run leaves ops behind (`from` → `to`). Grouping those by
+ * destination and extension turns "I have filed nine PDFs into Papers by hand this
+ * week" into a rule, without asking anyone to describe a habit they already have.
+ * History is the input, so nothing is inferred from anywhere but the user's own
+ * moves — and anything a rule already covers is not suggested again.
+ */
+export function rulesFromHistory(
+  actions: UndoRecord[],
+  root: string,
+  existing: AutoRule[] = [],
+  now = Date.now(),
+): RuleSuggestion[] {
+  const groups = new Map<string, { destination: string; exts: Set<string>; count: number }>();
+
+  for (const action of actions) {
+    if (action.undone || !action.ops || action.ops.length === 0) continue;
+    for (const op of action.ops) {
+      if (!op.from || !op.to) continue;
+      const destination = folderOf(op.to);
+      if (!destination) continue;
+      // A rename inside the same folder is not a filing habit.
+      if (destination.toLowerCase() === folderOf(op.from).toLowerCase()) continue;
+      const [ext] = [...extsOf([op.from])];
+      if (!ext) continue;
+      const key = `${destination.toLowerCase()}\u0000${ext}`;
+      const group = groups.get(key);
+      if (group) {
+        group.count += 1;
+        continue;
+      }
+      groups.set(key, { destination, exts: new Set([ext]), count: 1 });
+    }
+  }
+
+  // One suggestion per destination, with every extension that went there.
+  const byDestination = new Map<string, { destination: string; exts: Set<string>; count: number }>();
+  for (const group of groups.values()) {
+    const key = group.destination.toLowerCase();
+    const merged = byDestination.get(key);
+    if (!merged) {
+      byDestination.set(key, { destination: group.destination, exts: new Set(group.exts), count: group.count });
+      continue;
+    }
+    for (const ext of group.exts) merged.exts.add(ext);
+    merged.count += group.count;
+  }
+
+  const suggestions: RuleSuggestion[] = [];
+  const normalisedRoot = normalise(root);
+  for (const group of byDestination.values()) {
+    if (group.count < SUGGESTION_THRESHOLD) continue;
+    const exts = [...group.exts].sort();
+    const fresh = exts.filter((ext) => !alreadyCovered(existing, ext, group.destination));
+    if (fresh.length === 0) continue;
+
+    const underRoot =
+      normalisedRoot &&
+      group.destination.toLowerCase().startsWith(`${normalisedRoot.toLowerCase()}\\`);
+    const folder = underRoot ? group.destination.slice(normalisedRoot.length + 1) : group.destination;
+    const label = folder.split("\\").slice(-1)[0] || folder;
+    const suggestion: RuleSuggestion = {
+      id: `habit-${group.destination.toLowerCase()}-${fresh.join("-")}`,
+      exts: fresh,
+      destination: group.destination,
+      folder,
+      count: group.count,
+      rule: {
+        id: `rule-habit-${Math.random().toString(36).slice(2, 8)}`,
+        name: `${fresh.map((ext) => ext.toUpperCase()).join(" & ")} to ${label}`,
+        enabled: true,
+        watch: normalisedRoot ? [normalisedRoot] : [],
+        subfolders: true,
+        match: "all",
+        conditions: [{ id: "c1", field: "ext", op: "is", value: fresh.join(", ") }],
+        action: { type: "move", folder },
+        onConflict: "rename",
+        createdAt: new Date(now).toISOString(),
+        filed: 0,
+      },
+    };
+    suggestions.push(suggestion);
+  }
+
+  return suggestions.sort((a, b) => b.count - a.count).slice(0, 3);
 }
 
 /* ------------------------------------------------------------------ */

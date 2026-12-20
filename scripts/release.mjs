@@ -92,7 +92,17 @@ function bump(from, kind) {
 const next = bump(current.package, wanted) ?? wanted;
 if (!/^\d+\.\d+\.\d+$/.test(next)) fail(`"${next}" is not a version like 2.6.0`);
 if (next === current.package) fail(`already at ${next}`);
-if (next < current.package) {
+/** True when `a` is older than `b` — part by part, so 2.10 is after 2.9. */
+function isOlder(a, b) {
+  const left = a.split(".").map(Number);
+  const right = b.split(".").map(Number);
+  for (let index = 0; index < 3; index += 1) {
+    if (left[index] !== right[index]) return left[index] < right[index];
+  }
+  return false;
+}
+
+if (isOlder(next, current.package)) {
   fail(`refusing to go backwards: ${current.package} → ${next}. Releases are only added.`);
 }
 

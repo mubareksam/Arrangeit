@@ -4,19 +4,64 @@ import { BrandMark } from "./BrandMark";
 import { Icon, type IconName } from "./Icon";
 import { Kbd, Spinner } from "./ui";
 
-export type TabId = "arrange" | "rules" | "compare" | "duplicates" | "rename" | "folders" | "insights" | "log" | "settings";
+/**
+ * Five jobs, not nine screens.
+ *
+ * Every tab that existed before 2.10 is still here — it just lives under the job
+ * it belongs to. *Organise* holds the plan, the rules and the folder styles;
+ * *Clean* holds duplicates and folder comparison; *Rename* was always one screen
+ * with two modes; *History* holds what happened and what was noticed. Nothing was
+ * removed, and nothing needs two clicks to reach that did not before: the command
+ * palette (Ctrl+K) still lists every view by its own name.
+ */
+export type TabId = "organise" | "clean" | "rename" | "history" | "settings";
+
+export type ViewId =
+  | "arrange"
+  | "rules"
+  | "styles"
+  | "duplicates"
+  | "compare"
+  | "rename"
+  | "activity"
+  | "insights"
+  | "settings";
+
+export interface ViewDef {
+  id: ViewId;
+  tab: TabId;
+  label: string;
+  hint: string;
+  icon: IconName;
+}
 
 export const TABS: { id: TabId; label: string; icon: IconName }[] = [
-  { id: "arrange", label: "Arrange", icon: "sort" },
-  { id: "rules", label: "Rules", icon: "zap" },
-  { id: "compare", label: "Compare", icon: "compare" },
-  { id: "duplicates", label: "Duplicates", icon: "duplicate" },
+  { id: "organise", label: "Organise", icon: "layers" },
+  { id: "clean", label: "Clean", icon: "scan" },
   { id: "rename", label: "Rename", icon: "pencil" },
-  { id: "folders", label: "Styles", icon: "folder" },
-  { id: "insights", label: "Insights", icon: "sparkles" },
-  { id: "log", label: "History", icon: "history" },
+  { id: "history", label: "History", icon: "history" },
   { id: "settings", label: "Settings", icon: "sliders" },
 ];
+
+export const VIEWS: ViewDef[] = [
+  { id: "arrange", tab: "organise", label: "Plan", hint: "What to move, and where", icon: "sort" },
+  { id: "rules", tab: "organise", label: "Rules", hint: "File new files as they arrive", icon: "zap" },
+  { id: "styles", tab: "organise", label: "Styles", hint: "How folders look", icon: "folder" },
+  { id: "duplicates", tab: "clean", label: "Duplicates", hint: "The same file twice", icon: "duplicate" },
+  { id: "compare", tab: "clean", label: "Compare", hint: "Two folders, side by side", icon: "compare" },
+  { id: "rename", tab: "rename", label: "Rename", hint: "Files and folders, one pattern", icon: "pencil" },
+  { id: "activity", tab: "history", label: "Activity", hint: "What happened — and undo", icon: "history" },
+  { id: "insights", tab: "history", label: "Insights", hint: "What ArrangeIt has noticed", icon: "sparkles" },
+  { id: "settings", tab: "settings", label: "Settings", hint: "Preferences, backup, about", icon: "sliders" },
+];
+
+export const VIEW_BY_ID = new Map(VIEWS.map((view) => [view.id, view]));
+
+export const viewsOf = (tab: TabId): ViewDef[] => VIEWS.filter((view) => view.tab === tab);
+
+export const tabOf = (view: ViewId): TabId => VIEW_BY_ID.get(view)?.tab ?? "organise";
+
+export const defaultView = (tab: TabId): ViewId => viewsOf(tab)[0]?.id ?? "arrange";
 
 export const THEMES: { id: string; label: string; chip: string }[] = [
   { id: "dusk", label: "Dusk", chip: "linear-gradient(140deg,#5b9dff,#8b7bff)" },
@@ -101,8 +146,9 @@ export function TopBar({
   onAbout,
 }: {
   tab: TabId;
+  view: ViewId;
   setTab: (tab: TabId) => void;
-  counts: Partial<Record<TabId, number>>;
+  counts: Partial<Record<ViewId, number>>;
   root: string;
   demo: boolean;
   onPick: () => void;
@@ -155,20 +201,26 @@ export function TopBar({
       <span className="spacer" />
 
       <nav className="tabs" role="tablist" aria-label="Workspace">
-        {TABS.map((item) => (
-          <button
-            key={item.id}
-            role="tab"
-            className="tab"
-            aria-selected={tab === item.id}
-            onClick={() => setTab(item.id)}
-            title={`${item.label} (${TABS.findIndex((t) => t.id === item.id) + 1})`}
-          >
-            <Icon name={item.icon} size={14} />
-            {item.label}
-            {counts[item.id] ? <span className="pill">{counts[item.id]}</span> : null}
-          </button>
-        ))}
+        {TABS.map((item, index) => {
+          // A tab shows the total of what its views are holding, so moving the
+          // counts behind the views does not hide them.
+          const count = viewsOf(item.id).reduce((sum, view) => sum + (counts[view.id] ?? 0), 0);
+          return (
+            <button
+              key={item.id}
+              role="tab"
+              className="tab"
+              aria-selected={tab === item.id}
+              aria-label={item.label}
+              onClick={() => setTab(item.id)}
+              title={`${item.label} (${index + 1})`}
+            >
+              <Icon name={item.icon} size={14} />
+              {item.label}
+              {count ? <span className="pill">{count}</span> : null}
+            </button>
+          );
+        })}
       </nav>
 
       <span className="spacer" />

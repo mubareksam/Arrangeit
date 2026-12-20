@@ -61,6 +61,8 @@ function setup(patch: Partial<RulesTabProps> = {}) {
     onAutoEvery: vi.fn(),
     defaultFolder: "C:\\Downloads",
     onPickFolder: vi.fn(async () => "C:\\Desktop"),
+    suggestions: [],
+    onAdopt: vi.fn(),
     ...patch,
   };
   render(<RulesTab {...props} />);
@@ -216,5 +218,30 @@ describe("the preview engine behind the tab", () => {
     expect(preview.matches.map((match) => match.targetPath)).toEqual(
       planRule(pdfRule, files, NOW).map((match) => match.targetPath),
     );
+  });
+});
+
+describe("rules offered from your own moves", () => {
+  const suggestion = {
+    id: "habit-1",
+    exts: ["pdf"],
+    destination: "C:\\Downloads\\Papers",
+    folder: "Papers",
+    count: 5,
+    rule: { ...pdfRule, id: "rule-habit", name: "PDF to Papers" },
+  };
+
+  it("says what you did, and offers it as a rule", () => {
+    const props = setup({ suggestions: [suggestion] });
+    const strip = screen.getByLabelText("Rules from what you have already done");
+    expect(within(strip).getByText(/files you moved into/)).toBeTruthy();
+    expect(within(strip).getByText("Papers")).toBeTruthy();
+    fireEvent.click(within(strip).getByRole("button", { name: /Make it a rule/ }));
+    expect(props.onAdopt).toHaveBeenCalledWith(suggestion);
+  });
+
+  it("says nothing when there is nothing to suggest", () => {
+    setup();
+    expect(screen.queryByLabelText("Rules from what you have already done")).toBeNull();
   });
 });

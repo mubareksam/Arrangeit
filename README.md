@@ -19,13 +19,54 @@ Built with **Rust + Tauri 2** for the filesystem work and **React + TypeScript**
 
 ```
  ┌───────────────┬────────────────────────────────────────────┬────────────────┐
- │  Files        │  Arrange · Rules · Compare · Duplicates     │  Preview       │
- │  virtualised  │  Rename · Insights · History · Settings     │  on demand     │
+ │  Files        │  Organise · Clean · Rename · History        │  Preview       │
+ │  virtualised  │  Settings — nine views, five tabs           │  on demand     │
  └───────────────┴────────────────────────────────────────────┴────────────────┘
     Ctrl+K opens the command palette from anywhere.
 ```
 
-## What's new in 2.9.0 — rules that rename, and a rule book you can shape
+## What's new in 2.10.0 — five tabs instead of nine, and rules you did not have to write
+
+Nine tabs is a list to read, not a tool. Every screen that existed before is still
+here — but it now sits under the job it belongs to, so the header says what you are
+trying to do, not which panel you opened last time.
+
+```
+ Organise            Clean               Rename        History            Settings
+ ├ Plan              ├ Duplicates        (files +      ├ Activity         (preferences,
+ ├ Rules             └ Compare            folders,     └ Insights          backup, about)
+ └ Styles                                  one screen)
+```
+
+**Nothing was removed.** *Arrange* is now **Plan**, *Styles* is a view of Organise,
+*History* holds **Activity** (what happened, and undo) with **Insights** beside it,
+Duplicate-finding and folder comparison share **Clean**, and Rename was always one
+screen with two modes. Five tabs, nine views, and a sub-bar that only appears when
+there is more than one view to choose from.
+
+**Nothing takes longer to reach.** The command palette (Ctrl+K) still lists every
+view by the name it always had — "Go to Duplicates" says it lives under Clean — and
+the five tabs answer to `1`–`5`. Counts that used to sit on a tab now show on its
+view *and* roll up to the parent.
+
+**The app reopens where you left it.** The view is remembered across restarts, so
+closing on Insights and reopening lands on Insights rather than back at the plan.
+
+**Rules from your own hands.** The best part of consolidating: History already knows
+every file you have moved and where it went. When the same kind of file has gone to
+the same folder three times, the Rules tab now offers the rule you would have
+written — *"5 files you moved into Papers — pdf. Make it a rule"* — with one click,
+fully editable, and nothing created unless you press it. Suggestions skip anything a
+rule already covers, skip runs you undid, ignore renames inside one folder, and stop
+at three so they stay advice rather than noise.
+
+**Under the hood.** The tab model is now data (`TABS`, `VIEWS`, `tabOf`,
+`defaultView`) instead of nine booleans in the render tree, the panel boundary is
+keyed by view so a failing screen names itself ("Duplicates failed to draw"), and
+eight new tests hold the promise that consolidation did not lose a screen: five
+tabs, nine views, every one reachable from the palette, and the remembered view.
+
+## 2.9.0 — rules that rename, and a rule book you can shape
 
 The rules arrived in 2.8.0. This is the pass that makes them behave like a tool you
 would keep: they can rename a file as they file it, the list is something you can
