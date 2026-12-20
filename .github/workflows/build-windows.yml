@@ -166,13 +166,22 @@ jobs:
         if: github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v2.10.1
-          name: ArrangeIt 2.10.1 (Windows x64)
+          tag_name: v2.10.2
+          name: ArrangeIt 2.10.2 (Windows x64)
           body: |
-            **ArrangeIt 2.10.1** — local-first file organizer for Windows x64.
+            **ArrangeIt 2.10.2** — local-first file organizer for Windows x64.
 
-            Run `ArrangeIt_2.10.1_x64-setup.exe`. It **upgrades 2.10.0 in place**
+            Run `ArrangeIt_2.10.2_x64-setup.exe`. It **upgrades 2.10.1 in place**
             (same app id and install folder — you never end up with two copies).
+
+            ### Fixed in 2.10.2: the download link says the right version
+
+            - **The README button now points at this release.** It still advertised
+              2.8.0 two releases later, because the version on the repository page was
+              the one copy `npm run release` did not own.
+            - **It owns it now:** every bump rewrites the README download block, and
+              `release:verify` fails when it disagrees with the code — so the tag, the
+              installer and the button cannot drift apart again.
 
             ### Fixed in 2.10.1: the navigation, done properly
 
