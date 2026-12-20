@@ -3,7 +3,7 @@ import { useDialogFocus } from "../lib/useDialogFocus";
 import { Icon } from "./Icon";
 import { Badge } from "./ui";
 
-export const APP_VERSION = "2.10.0";
+export const APP_VERSION = "2.10.1";
 
 const SHORTCUTS: { keys: string; label: string }[] = [
   { keys: "Ctrl + K", label: "Command palette" },

@@ -317,9 +317,6 @@ export function FileList({
                           <Icon name="shield" size={12} />
                         </span>
                       ) : null}
-                      <span className="folderopen">
-                        Open <Icon name="arrowRight" size={10} />
-                      </span>
                     </button>
                   </div>
                 );
