@@ -34,6 +34,7 @@ const FILES = {
   tauri: "src-tauri/tauri.conf.json",
   about: "src/components/AboutDialog.tsx",
   workflow: ".github/workflows/build-windows.yml",
+  readme: "README.md",
 };
 
 const read = (rel) => readFileSync(join(root, rel), "utf8");
@@ -45,6 +46,38 @@ function fail(message) {
 }
 
 /* ---- read every copy of the version -------------------------------- */
+
+/**
+ * The README's "Download ArrangeIt x.y.z" block, which is the first thing anyone
+ * sees on the repository page. It drifted for two releases (2.8.0 was still the
+ * advertised download at 2.10.1) because it was the one copy of the version this
+ * script did not own. Now it does: the block is read for `--verify` and rewritten
+ * on every bump, and only that block — build examples elsewhere stay as written.
+ */
+function readmeVersion() {
+  const line = read(FILES.readme)
+    .split("\n")
+    .find((entry) => entry.includes("[Download ArrangeIt "));
+  return line?.match(/Download ArrangeIt (\d+\.\d+\.\d+)/)?.[1];
+}
+
+function syncReadme(next) {
+  const lines = read(FILES.readme).split("\n");
+  let touched = 0;
+  for (let index = 0; index < lines.length; index += 1) {
+    const isDownload = lines[index].includes("[Download ArrangeIt ");
+    const isRunLine = lines[index].startsWith("> Run `ArrangeIt_");
+    if (!isDownload && !isRunLine) continue;
+    const before = lines[index];
+    lines[index] = lines[index]
+      .replace(/(Download ArrangeIt )\d+\.\d+\.\d+/, `$1${next}`)
+      .replace(/(releases\/download\/v)\d+\.\d+\.\d+/, `$1${next}`)
+      .replace(/(ArrangeIt_)\d+\.\d+\.\d+/g, `$1${next}`);
+    if (lines[index] !== before) touched += 1;
+  }
+  if (touched === 0) fail("the README has no download block to update");
+  write(FILES.readme, lines.join("\n"));
+}
 
 function versions() {
   const pkg = JSON.parse(read(FILES.package));
@@ -59,6 +92,7 @@ function versions() {
     cargo: cargoMatch?.[1],
     about: about?.[1],
     workflowTag: workflow?.[1],
+    readme: readmeVersion(),
   };
 }
 
@@ -73,7 +107,7 @@ if (verifyOnly) {
     for (const [key, value] of entries) console.error(`  ${key.padEnd(12)} ${value}`);
     fail("the version appears in more than one form — fix it before releasing");
   }
-  console.log(`release: ${current.package} everywhere, including the workflow tag.`);
+  console.log(`release: ${current.package} everywhere — code, workflow tag and README download.`);
   process.exit(0);
 }
 
@@ -129,6 +163,9 @@ workflow = workflow.replace(/ArrangeIt_[0-9.]+_x64-setup\.exe/g, `ArrangeIt_${ne
 workflow = workflow.replace(/upgrades [0-9.]+ in place/g, `upgrades ${current.package} in place`);
 write(FILES.workflow, workflow);
 
+// The download link on the repository page is a copy of the version too.
+syncReadme(next);
+
 /* ---- prove it ------------------------------------------------------- */
 
 const after = versions();
@@ -137,7 +174,9 @@ if (mismatched.length > 0) {
   for (const [key, value] of mismatched) console.error(`  ${key.padEnd(12)} ${value}`);
   fail("could not update every copy of the version");
 }
-console.log(`release: ${current.package} → ${next} (package, Cargo, tauri.conf, About, workflow tag)`);
+console.log(
+  `release: ${current.package} → ${next} (package, Cargo, tauri.conf, About, workflow tag, README download)`,
+);
 
 if (runChecks) {
   const steps = [

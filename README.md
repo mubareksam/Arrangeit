@@ -11,8 +11,8 @@ Built with **Rust + Tauri 2** for the filesystem work and **React + TypeScript**
   <img src="./docs/brand/lockup-light.png" width="158" align="right" alt="ArrangeIt" />
 </picture>
 
-> ### ⬇ [Download ArrangeIt 2.8.0 for Windows (x64)](https://github.com/mubareksam/ArrangeIt/releases/download/v2.8.0/ArrangeIt_2.8.0_x64-setup.exe)
-> Run `ArrangeIt_2.8.0_x64-setup.exe` — no Rust, Node or other tooling required.
+> ### ⬇ [Download ArrangeIt 2.10.2 for Windows (x64)](https://github.com/mubareksam/ArrangeIt/releases/download/v2.10.2/ArrangeIt_2.10.2_x64-setup.exe)
+> Run `ArrangeIt_2.10.2_x64-setup.exe` — no Rust, Node or other tooling required.
 > Already on an older version? Just run it: the installer upgrades in place (same app id +
 > install folder), so you never end up with two copies.
 > The build is unsigned, so SmartScreen may ask for **More info → Run anyway**.
@@ -24,6 +24,20 @@ Built with **Rust + Tauri 2** for the filesystem work and **React + TypeScript**
  └───────────────┴────────────────────────────────────────────┴────────────────┘
     Ctrl+K opens the command palette from anywhere.
 ```
+
+## What's fixed in 2.10.2 — the download link says the right version
+
+The button at the top of this page advertised **2.8.0** for two releases while the
+releases page had 2.9.0, 2.10.0 and 2.10.1 on it. Two things were wrong, and both are
+fixed:
+
+- **The block now points at the current release.** `2.10.2`, link, file name and the
+  "Run …" line below it.
+- **`npm run release` owns it.** The version string used to live in six places the
+  script checked and one it did not — this README. It is now a seventh: the script
+  rewrites the download block on every bump, and `--verify` fails if it disagrees
+  with the code, so the same drift cannot happen again without the release refusing
+  to cut.
 
 ## What's fixed in 2.10.1 — the navigation, done properly
 
