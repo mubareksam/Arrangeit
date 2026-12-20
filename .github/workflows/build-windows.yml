@@ -166,15 +166,30 @@ jobs:
         if: github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v2.10.0
-          name: ArrangeIt 2.10.0 (Windows x64)
+          tag_name: v2.10.1
+          name: ArrangeIt 2.10.1 (Windows x64)
           body: |
-            **ArrangeIt 2.10.0** — local-first file organizer for Windows x64.
+            **ArrangeIt 2.10.1** — local-first file organizer for Windows x64.
 
-            Run `ArrangeIt_2.10.0_x64-setup.exe`. It **upgrades 2.9.0 in place**
+            Run `ArrangeIt_2.10.1_x64-setup.exe`. It **upgrades 2.10.0 in place**
             (same app id and install folder — you never end up with two copies).
 
-            ### New in 2.10.0: five tabs instead of nine — and rules you did not have to write
+            ### Fixed in 2.10.1: the navigation, done properly
+
+            - **Seven tabs, and only related screens share one.** *Organise* holds
+              Arrange and Rules; *Clean* holds Duplicates and Compare. **Styles** and
+              **Insights** are their own tabs again — they were never the same job as
+              the screens they had been folded into.
+            - **The sub-tab row no longer scrolls.** It is one segmented pill holding
+              two segments, right above the panel it switches; the descriptive text
+              moved out of the pill to a quiet line beside it. On narrow windows the
+              top tab row shows icons instead of becoming a sideways scroller.
+            - **The stray “Open →” on folder rows is gone** — it appeared on hover,
+              outside the row it belonged to.
+            - **A view remembered as “Activity”** now opens History instead of the
+              default.
+
+            ### Before that, in 2.10.0: five tabs instead of nine — and rules you did not have to write
 
             - **Nine screens, five jobs.** Every panel from 2.9 is still here, under
               the tab it belongs to: *Organise* (Plan · Rules · Styles), *Clean*
@@ -318,10 +333,9 @@ jobs:
               and accent meet 4.5:1.
 
             ### Under the hood
-            193 frontend tests (planners, the rules engine and its screens, the whole-app
-            rules run with rename and undo, the five-tab navigation and its palette,
-            comparison engine, folder reading, durability, the Compare and Styles
-            screens) and Rust tests for path
+            195 frontend tests (planners, the rules engine and its screens, the whole-app
+            rules run with rename and undo, the tab model and its palette, comparison
+            engine, folder reading, durability, the Compare and Styles screens) and Rust tests for path
             safety and long paths, plus a CI quality job that gates this installer.
             `npm run release` owns the version string and refuses to build when the
             workflow tag disagrees.

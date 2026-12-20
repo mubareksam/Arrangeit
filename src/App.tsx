@@ -250,8 +250,11 @@ export default function App() {
   // derived, which is what keeps the header and the panel from disagreeing.
   const [view, setView] = useState<ViewId>(() => {
     try {
-      const stored = localStorage.getItem("arrangeit.view") as ViewId | null;
-      if (stored && VIEW_BY_ID.has(stored)) return stored;
+      const stored = localStorage.getItem("arrangeit.view");
+      // 2.10.0 called the History screen "activity"; anyone who last used it should
+      // land back on it rather than on the default.
+      const migrated = stored === "activity" ? "history" : stored;
+      if (migrated && VIEW_BY_ID.has(migrated as ViewId)) return migrated as ViewId;
     } catch {
       /* storage off: the default is fine */
     }
@@ -3018,27 +3021,30 @@ export default function App() {
         onAbout={() => setAboutOpen(true)}
       />
 
-      {/* The sub-views of the current tab. A tab with one view gets no bar at all,
-          so "Consolidate the tabs" never means "one more row to read". */}
+      {/* One segmented box, not a scrolling strip: the label and the box are the same
+          object, and the bar only exists for tabs that genuinely hold two screens. */}
       {viewsOf(tab).length > 1 ? (
-        <nav className="subnav" role="tablist" aria-label={`${tab} views`}>
-          {viewsOf(tab).map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              role="tab"
-              className="subtab"
-              aria-selected={view === item.id}
-              aria-label={`${item.label} — ${item.hint}`}
-              onClick={() => setView(item.id)}
-            >
-              <Icon name={item.icon} size={13} />
-              <span className="subtab-label">{item.label}</span>
-              <span className="subtab-hint">{item.hint}</span>
-              {counts[item.id] ? <span className="pill">{counts[item.id]}</span> : null}
-            </button>
-          ))}
-        </nav>
+        <div className="subnav">
+          <div className="subtabs" role="tablist" aria-label={`${tab} views`}>
+            {viewsOf(tab).map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                role="tab"
+                className="subtab"
+                aria-selected={view === item.id}
+                aria-label={item.label}
+                title={item.hint}
+                onClick={() => setView(item.id)}
+              >
+                <Icon name={item.icon} size={13} />
+                {item.label}
+                {counts[item.id] ? <span className="pill">{counts[item.id]}</span> : null}
+              </button>
+            ))}
+          </div>
+          <span className="subnav-hint">{VIEW_BY_ID.get(view)?.hint}</span>
+        </div>
       ) : null}
 
       {scanProgress ? <ScanRail progress={scanProgress} /> : null}
@@ -3362,7 +3368,7 @@ export default function App() {
           />
         ) : null}
 
-        {view === "activity" ? (
+        {view === "history" ? (
           <LogTab
             entries={log}
             actions={actions}

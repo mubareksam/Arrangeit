@@ -19,13 +19,38 @@ Built with **Rust + Tauri 2** for the filesystem work and **React + TypeScript**
 
 ```
  ┌───────────────┬────────────────────────────────────────────┬────────────────┐
- │  Files        │  Organise · Clean · Rename · History        │  Preview       │
- │  virtualised  │  Settings — nine views, five tabs           │  on demand     │
+ │  Files        │  Organise · Clean · Rename · Styles         │  Preview       │
+ │  virtualised  │  Insights · History · Settings              │  on demand     │
  └───────────────┴────────────────────────────────────────────┴────────────────┘
     Ctrl+K opens the command palette from anywhere.
 ```
 
-## What's new in 2.10.0 — five tabs instead of nine, and rules you did not have to write
+## What's fixed in 2.10.1 — the navigation, done properly
+
+2.10.0 folded nine screens into five tabs. Two things were wrong with that: the
+groupings were too clever, and the sub-tab bar was a scrolling strip with text that
+did not sit in its box. Both are fixed, along with a stray label in the file list.
+
+**Seven tabs, and only related screens share one.** *Organise* holds **Arrange** and
+**Rules** — both are "put files somewhere". *Clean* holds **Duplicates** and
+**Compare** — both are "find what is there". **Styles** and **Insights** are their
+own jobs again and have their own tabs, as do Rename, History and Settings. A tab
+holds a second row only when its two screens really are the same job — and then the
+row is a single segmented box, so nothing can overflow, scroll or drift apart.
+
+**The sub-tab row no longer scrolls.** It is a two-segment control inside one
+bordered pill, sitting directly above the panel it switches. The description that
+used to ride along inside the pill moved out to a quiet line beside it, and the tab
+row itself now shows icons only on narrow windows instead of turning into a
+sideways scroller.
+
+**The stray "Open →" on folder rows is gone.** It appeared on hover, outside the row
+it belonged to. Folder rows open on click and say nothing they do not need to.
+
+**Old remembered views are carried over.** If you last used the screen that 2.10.0
+called "Activity", you land on **History** rather than back at the default.
+
+## 2.10.0 — five tabs instead of nine, and rules you did not have to write
 
 Nine tabs is a list to read, not a tool. Every screen that existed before is still
 here — but it now sits under the job it belongs to, so the header says what you are

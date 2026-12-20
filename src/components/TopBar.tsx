@@ -5,26 +5,25 @@ import { Icon, type IconName } from "./Icon";
 import { Kbd, Spinner } from "./ui";
 
 /**
- * Five jobs, not nine screens.
+ * Seven tabs, nine views.
  *
- * Every tab that existed before 2.10 is still here — it just lives under the job
- * it belongs to. *Organise* holds the plan, the rules and the folder styles;
- * *Clean* holds duplicates and folder comparison; *Rename* was always one screen
- * with two modes; *History* holds what happened and what was noticed. Nothing was
- * removed, and nothing needs two clicks to reach that did not before: the command
- * palette (Ctrl+K) still lists every view by its own name.
+ * Tabs only hold screens that do the same kind of job: *Organise* arranges files
+ * (the plan and the rules that file them automatically), *Clean* finds things
+ * (duplicates, and two folders side by side). Styles, Insights, History, Rename and
+ * Settings are their own jobs and are not hidden behind a second row — 2.10.1 moved
+ * them back out after the first try at this put unrelated screens together.
  */
-export type TabId = "organise" | "clean" | "rename" | "history" | "settings";
+export type TabId = "organise" | "clean" | "rename" | "styles" | "insights" | "history" | "settings";
 
 export type ViewId =
   | "arrange"
   | "rules"
-  | "styles"
   | "duplicates"
   | "compare"
   | "rename"
-  | "activity"
+  | "styles"
   | "insights"
+  | "history"
   | "settings";
 
 export interface ViewDef {
@@ -39,19 +38,21 @@ export const TABS: { id: TabId; label: string; icon: IconName }[] = [
   { id: "organise", label: "Organise", icon: "layers" },
   { id: "clean", label: "Clean", icon: "scan" },
   { id: "rename", label: "Rename", icon: "pencil" },
+  { id: "styles", label: "Styles", icon: "folder" },
+  { id: "insights", label: "Insights", icon: "sparkles" },
   { id: "history", label: "History", icon: "history" },
   { id: "settings", label: "Settings", icon: "sliders" },
 ];
 
 export const VIEWS: ViewDef[] = [
-  { id: "arrange", tab: "organise", label: "Plan", hint: "What to move, and where", icon: "sort" },
+  { id: "arrange", tab: "organise", label: "Arrange", hint: "What to move, and where", icon: "sort" },
   { id: "rules", tab: "organise", label: "Rules", hint: "File new files as they arrive", icon: "zap" },
-  { id: "styles", tab: "organise", label: "Styles", hint: "How folders look", icon: "folder" },
   { id: "duplicates", tab: "clean", label: "Duplicates", hint: "The same file twice", icon: "duplicate" },
   { id: "compare", tab: "clean", label: "Compare", hint: "Two folders, side by side", icon: "compare" },
   { id: "rename", tab: "rename", label: "Rename", hint: "Files and folders, one pattern", icon: "pencil" },
-  { id: "activity", tab: "history", label: "Activity", hint: "What happened — and undo", icon: "history" },
-  { id: "insights", tab: "history", label: "Insights", hint: "What ArrangeIt has noticed", icon: "sparkles" },
+  { id: "styles", tab: "styles", label: "Styles", hint: "How folders look", icon: "folder" },
+  { id: "insights", tab: "insights", label: "Insights", hint: "What ArrangeIt has noticed", icon: "sparkles" },
+  { id: "history", tab: "history", label: "History", hint: "What happened — and undo", icon: "history" },
   { id: "settings", tab: "settings", label: "Settings", hint: "Preferences, backup, about", icon: "sliders" },
 ];
 
@@ -216,7 +217,7 @@ export function TopBar({
               title={`${item.label} (${index + 1})`}
             >
               <Icon name={item.icon} size={14} />
-              {item.label}
+              <span className="tab-label">{item.label}</span>
               {count ? <span className="pill">{count}</span> : null}
             </button>
           );
