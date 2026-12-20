@@ -29,6 +29,7 @@ import {
   type RuleEvaluation,
   type RuleField,
   type RuleMatch,
+  type RuleSuggestion,
   type RuleOp,
 } from "../../lib/organizer/rules";
 
@@ -79,6 +80,9 @@ export interface RulesTabProps {
   onAutoEvery: (seconds: AutoMode["every"]) => void;
   defaultFolder: string;
   onPickFolder: () => Promise<string | null>;
+  /** Rules derived from the user's own hand-moves, offered rather than imposed. */
+  suggestions: RuleSuggestion[];
+  onAdopt: (suggestion: RuleSuggestion) => void;
 }
 
 let draftSeq = 0;
@@ -115,6 +119,8 @@ export function RulesTab({
   onAutoEvery,
   defaultFolder,
   onPickFolder,
+  suggestions,
+  onAdopt,
 }: RulesTabProps) {
   const [draft, setDraft] = useState<AutoRule | null>(null);
   const [isNew, setIsNew] = useState(false);
@@ -248,6 +254,28 @@ export function RulesTab({
           ))}
         </select>
       </div>
+
+      {suggestions.length > 0 && !draft ? (
+        <section className="rules-suggest" aria-label="Rules from what you have already done">
+          <div className="suggest-head">
+            <Icon name="sparkles" />
+            <strong>From your own filing</strong>
+            <span>You have done this by hand more than once. One click makes it automatic.</span>
+          </div>
+          {suggestions.map((suggestion) => (
+            <div className="suggestrow" key={suggestion.id}>
+              <span className="suggesttext">
+                <strong>{suggestion.count}</strong> file{suggestion.count === 1 ? "" : "s"} you moved into{" "}
+                <span className="suggestdest">{suggestion.folder}</span>
+                {suggestion.exts.length > 0 ? ` — ${suggestion.exts.join(", ")}` : ""}
+              </span>
+              <button type="button" className="btn tiny" onClick={() => onAdopt(suggestion)}>
+                <Icon name="plus" /> Make it a rule
+              </button>
+            </div>
+          ))}
+        </section>
+      ) : null}
 
       {draft ? (
         <RuleEditor

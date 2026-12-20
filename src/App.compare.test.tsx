@@ -35,7 +35,9 @@ beforeEach(() => {
 afterEach(cleanup);
 
 async function openCompare() {
-  fireEvent.click(await screen.findByRole("tab", { name: /compare/i }));
+  // Compare lives under Clean since 2.10: seven tabs' worth of jobs in five.
+  fireEvent.click(await screen.findByRole("tab", { name: "Clean" }));
+  fireEvent.click(await screen.findByRole("tab", { name: /^Compare/ }));
   return {
     left: screen.getByRole("combobox", { name: "Left folder" }) as HTMLSelectElement,
     right: screen.getByRole("combobox", { name: "Right folder" }) as HTMLSelectElement,

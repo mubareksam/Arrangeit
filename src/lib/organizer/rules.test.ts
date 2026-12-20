@@ -19,12 +19,13 @@ import {
   planRule,
   planRuleFile,
   quickRule,
+  rulesFromHistory,
   sanitiseRules,
   uniquifyNames,
   validateRule,
   type AutoRule,
 } from "./rules";
-import type { AppFile } from "./types";
+import type { AppFile, UndoRecord } from "./types";
 
 let counter = 0;
 
@@ -341,5 +342,95 @@ describe("a rule must not file its own output", () => {
     const renameRule = rule({ rename: "inv-{name}" });
     const inside = file("C:\\Downloads\\Papers\\inv-book.pdf");
     expect(planRule(renameRule, [inside], NOW)).toHaveLength(0);
+  });
+});
+
+describe("rules learned from what you have already done", () => {
+  const ROOT = "C:\\Users\\Sam\\Desktop";
+  const act = (from: string, to: string, extra: Partial<UndoRecord> = {}): UndoRecord => ({
+    id: `u-${from}-${to}`,
+    at: "2026-07-30T10:00:00",
+    kind: "arrange",
+    label: "Moved",
+    entries: [],
+    ops: [{ from, to }],
+    ...extra,
+  });
+
+  it("turns three hand-moves into one rule for that folder", () => {
+    const actions = [
+      act(`${ROOT}\\a.pdf`, `${ROOT}\\Papers\\a.pdf`),
+      act(`${ROOT}\\b.pdf`, `${ROOT}\\Papers\\b.pdf`),
+      act(`${ROOT}\\c.pdf`, `${ROOT}\\Papers\\c.pdf`),
+    ];
+    const suggestions = rulesFromHistory(actions, ROOT);
+    expect(suggestions).toHaveLength(1);
+    expect(suggestions[0].folder).toBe("Papers");
+    expect(suggestions[0].count).toBe(3);
+    expect(suggestions[0].rule.watch).toEqual([ROOT]);
+    expect(suggestions[0].rule.action).toEqual({ type: "move", folder: "Papers" });
+    expect(suggestions[0].rule.conditions[0].value).toBe("pdf");
+    expect(validateRule(suggestions[0].rule)).toEqual([]);
+  });
+
+  it("waits for a pattern, not a single decision", () => {
+    const actions = [
+      act(`${ROOT}\\a.pdf`, `${ROOT}\\Papers\\a.pdf`),
+      act(`${ROOT}\\b.pdf`, `${ROOT}\\Papers\\b.pdf`),
+    ];
+    expect(rulesFromHistory(actions, ROOT)).toHaveLength(0);
+  });
+
+  it("ignores runs that were undone, and renames inside one folder", () => {
+    const undone = [
+      act(`${ROOT}\\a.pdf`, `${ROOT}\\Papers\\a.pdf`, { undone: true }),
+      act(`${ROOT}\\b.pdf`, `${ROOT}\\Papers\\b.pdf`, { undone: true }),
+      act(`${ROOT}\\c.pdf`, `${ROOT}\\Papers\\c.pdf`, { undone: true }),
+    ];
+    expect(rulesFromHistory(undone, ROOT)).toHaveLength(0);
+
+    const renames = [
+      act(`${ROOT}\\a.pdf`, `${ROOT}\\a-2026.pdf`),
+      act(`${ROOT}\\b.pdf`, `${ROOT}\\b-2026.pdf`),
+      act(`${ROOT}\\c.pdf`, `${ROOT}\\c-2026.pdf`),
+    ];
+    expect(rulesFromHistory(renames, ROOT)).toHaveLength(0);
+  });
+
+  it("does not suggest what a rule already does", () => {
+    const actions = [
+      act(`${ROOT}\\a.pdf`, `${ROOT}\\Papers\\a.pdf`),
+      act(`${ROOT}\\b.pdf`, `${ROOT}\\Papers\\b.pdf`),
+      act(`${ROOT}\\c.pdf`, `${ROOT}\\Papers\\c.pdf`),
+    ];
+    expect(rulesFromHistory(actions, ROOT, [rule({ action: { type: "move", folder: "Papers" } })])).toHaveLength(0);
+  });
+
+  it("keeps a destination outside the folder as an absolute one", () => {
+    const actions = [
+      act(`${ROOT}\\a.pdf`, "D:\\Archive\\a.pdf"),
+      act(`${ROOT}\\b.pdf`, "D:\\Archive\\b.pdf"),
+      act(`${ROOT}\\c.pdf`, "D:\\Archive\\c.pdf"),
+    ];
+    const [suggestion] = rulesFromHistory(actions, ROOT);
+    expect(suggestion.folder).toBe("D:\\Archive");
+    expect(suggestion.rule.action).toEqual({ type: "move", folder: "D:\\Archive" });
+  });
+
+  it("merges the extensions that keep going to the same place, and caps the list", () => {
+    const actions = [
+      act(`${ROOT}\\a.pdf`, `${ROOT}\\Papers\\a.pdf`),
+      act(`${ROOT}\\b.docx`, `${ROOT}\\Papers\\b.docx`),
+      act(`${ROOT}\\c.pdf`, `${ROOT}\\Papers\\c.pdf`),
+      ...["d", "e", "f", "g"].map((name) => act(`${ROOT}\\${name}.pdf`, `${ROOT}\\Elsewhere\\${name}.pdf`)),
+      ...["h", "i", "j"].map((name) => act(`${ROOT}\\${name}.png`, `${ROOT}\\Pics\\${name}.png`)),
+    ];
+    const suggestions = rulesFromHistory(actions, ROOT);
+    expect(suggestions.length).toBeLessThanOrEqual(3);
+    const papers = suggestions.find((entry) => entry.folder === "Papers");
+    expect(papers?.exts).toEqual(["docx", "pdf"]);
+    expect(papers?.rule.conditions[0].value).toBe("docx, pdf");
+    // The busiest destination comes first.
+    expect(suggestions[0].folder).toBe("Elsewhere");
   });
 });

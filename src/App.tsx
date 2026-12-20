@@ -3,7 +3,18 @@ import { AboutDialog, APP_VERSION } from "./components/AboutDialog";
 import { CommandPalette, type Command } from "./components/CommandPalette";
 import { FileList, type FolderRow } from "./components/FileList";
 import { PreviewPane } from "./components/PreviewPane";
-import { TABS, THEMES, TopBar, type TabId } from "./components/TopBar";
+import {
+  TABS,
+  THEMES,
+  TopBar,
+  VIEWS,
+  VIEW_BY_ID,
+  defaultView,
+  tabOf,
+  viewsOf,
+  type TabId,
+  type ViewId,
+} from "./components/TopBar";
 
 import { PanelBoundary } from "./components/PanelBoundary";
 import { useAnalysis } from "./lib/useAnalysis";
@@ -90,6 +101,7 @@ import { applyTemplate, describeTemplate, learnTemplate, type StructureTemplate 
 import {
   evaluateRules,
   groupRuleMatches,
+  rulesFromHistory,
   uniquifyNames,
   type AutoRule,
   type RuleEvaluation,
@@ -162,17 +174,10 @@ const EMPTY_GROUPS: DuplicateGroup[] = [];
 const EMPTY_INSIGHTS: Insight[] = [];
 
 /** Human names for the panel boundary: "Duplicates could not be drawn". */
-const PANEL_NAMES: Record<TabId, string> = {
-  arrange: "Arrange",
-  rules: "Rules",
-  compare: "Compare",
-  duplicates: "Duplicates",
-  rename: "Rename",
-  folders: "Folders",
-  insights: "Insights",
-  log: "History",
-  settings: "Settings",
-};
+/** What to call a panel if it fails to draw — the view's own name, not its tab's. */
+const PANEL_NAMES: Record<ViewId, string> = Object.fromEntries(
+  VIEWS.map((view) => [view.id, view.label]),
+) as Record<ViewId, string>;
 
 const INITIAL_RULE: ArrangeRule = {
   mode: "profession",
@@ -241,7 +246,26 @@ export default function App() {
 
   const [theme, setTheme] = useState<string>(() => loadPreference("arrangeit.theme", "dusk"));
   const [effects, setEffects] = useState<EffectLevel>(() => loadPreference<EffectLevel>("arrangeit.effects", "auto"));
-  const [tab, setTab] = useState<TabId>("arrange");
+  // One remembered view, so reopening the app lands where you left it. The tab is
+  // derived, which is what keeps the header and the panel from disagreeing.
+  const [view, setView] = useState<ViewId>(() => {
+    try {
+      const stored = localStorage.getItem("arrangeit.view") as ViewId | null;
+      if (stored && VIEW_BY_ID.has(stored)) return stored;
+    } catch {
+      /* storage off: the default is fine */
+    }
+    return "arrange";
+  });
+  const tab: TabId = tabOf(view);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem("arrangeit.view", view);
+    } catch {
+      /* see above */
+    }
+  }, [view]);
   const [paletteOpen, setPaletteOpen] = useState(false);
 
   /* ---- filesystem state: never seeded with demo data in the packaged app ---- */
@@ -777,7 +801,7 @@ export default function App() {
     setCustomFolders((prev) => (prev.some((folder) => folder.path === picked) ? prev : [...prev, entry]));
     setActiveFolder(picked);
     setSteps(null);
-    setTab("folders");
+    setView("styles");
     showToast(`${entry.name} is ready to style`);
   }, [showToast, tauri]);
 
@@ -2043,7 +2067,7 @@ export default function App() {
         return;
       }
       if (insight.target === "duplicates") {
-        setTab("duplicates");
+        setView("duplicates");
         if (!scanned) {
           setPlanBusy(insight.id);
           await runDuplicateScan();
@@ -2054,11 +2078,11 @@ export default function App() {
       if (insight.target === "arrange") {
         if (insight.rule) setRule((prev) => ({ ...prev, ...insight.rule, dryRun: true }));
         setScope("all");
-        setTab("arrange");
+        setView("arrange");
         showToast("Plan ready — review it, then run the dry run");
         return;
       }
-      setTab("folders");
+      setView("styles");
       setPlanBusy(insight.id);
       try {
         if (insight.preset && insight.folder) {
@@ -2553,6 +2577,17 @@ export default function App() {
     ],
   );
 
+  // What the user keeps doing by hand becomes an offer, never an action.
+  const ruleSuggestions = useMemo(() => rulesFromHistory(actions, root, rules), [actions, root, rules]);
+
+  const adoptSuggestion = useCallback(
+    (suggestion: ReturnType<typeof rulesFromHistory>[number]) => {
+      setRules((prev) => [...prev, suggestion.rule]);
+      showToast(`Rule added: ${suggestion.rule.name}`);
+    },
+    [showToast],
+  );
+
   // Auto mode: the same check-then-file loop, on a timer, only while this window is
   // open. The handlers live in a ref so the timer is not rebuilt on every render.
   const rulesApi = useRef({ check: checkRules, run: runRules });
@@ -2624,13 +2659,13 @@ export default function App() {
           setEmptyReviewOpen(true);
           return;
         case "protect":
-          setTab("settings");
+          setView("settings");
           setSettingsNotice("Protections live here — remove one and ArrangeIt can arrange that folder again.");
           return;
         case "learn": {
           const template = settings.templates.find((item) => item.name === params.name) ?? settings.templates[0];
           if (template) previewTemplate(template);
-          else setTab("settings");
+          else setView("settings");
           return;
         }
         case "files":
@@ -2645,19 +2680,19 @@ export default function App() {
           return;
         case "rename":
           if (Array.isArray(params.ids)) setSelection(new Set(params.ids as string[]));
-          setTab("rename");
+          setView("rename");
           return;
         case "duplicates":
-          setTab("duplicates");
+          setView("duplicates");
           return;
         case "styles":
-          setTab("folders");
+          setView("styles");
           return;
         case "arrange":
         default:
           if (Array.isArray(params.ids)) setSelection(new Set(params.ids as string[]));
           if (insight.rule) setRule((prev) => ({ ...prev, ...insight.rule, dryRun: true }));
-          setTab("arrange");
+          setView("arrange");
           showToast("Plan ready — review it, then run it");
           return;
       }
@@ -2707,12 +2742,13 @@ export default function App() {
   /* ---------------- command palette ---------------- */
 
   const commands: Command[] = useMemo(() => {
-    const list: Command[] = TABS.map((item) => ({
-      id: `tab-${item.id}`,
+    const list: Command[] = VIEWS.map((item) => ({
+      id: `view-${item.id}`,
       label: `Go to ${item.label}`,
+      desc: `${TABS.find((t) => t.id === item.tab)?.label ?? ""} · ${item.hint}`,
       group: "Navigate",
       icon: item.icon,
-      run: () => setTab(item.id),
+      run: () => setView(item.id),
     }));
 
     list.push(
@@ -2741,7 +2777,7 @@ export default function App() {
         group: "Actions",
         icon: "layers",
         run: () => {
-          setTab("arrange");
+          setView("arrange");
           if (shapedHouse.moves.length > 0) void handleFoldHouse();
         },
       },
@@ -2753,7 +2789,7 @@ export default function App() {
         icon: "layers",
         run: () => {
           setFolderStrategy(folderStrategy === "similar" ? "off" : "similar");
-          setTab("arrange");
+          setView("arrange");
         },
       },
       {
@@ -2764,7 +2800,7 @@ export default function App() {
         icon: "sparkles",
         run: () => {
           setFolderStrategy(folderStrategy === "purpose" ? "off" : "purpose");
-          setTab("arrange");
+          setView("arrange");
         },
       },
       {
@@ -2775,7 +2811,7 @@ export default function App() {
         icon: "folder",
         run: () => {
           setFolderStrategy(folderStrategy === "kind" ? "off" : "kind");
-          setTab("arrange");
+          setView("arrange");
         },
       },
       {
@@ -2786,7 +2822,7 @@ export default function App() {
         icon: "clock",
         run: () => {
           setFolderStrategy(folderStrategy === "year" ? "off" : "year");
-          setTab("arrange");
+          setView("arrange");
         },
       },
       {
@@ -2827,7 +2863,7 @@ export default function App() {
         icon: "pencil",
         run: () => {
           setRenameMode("folders");
-          setTab("rename");
+          setView("rename");
         },
       },
       {
@@ -2838,7 +2874,7 @@ export default function App() {
         icon: "zap",
         run: () => {
           setRule((prev) => ({ ...prev, mode: "smart" }));
-          setTab("arrange");
+          setView("arrange");
         },
       },
       {
@@ -2849,7 +2885,7 @@ export default function App() {
         icon: "layers",
         run: () => {
           setRule((prev) => ({ ...prev, mode: "profession" }));
-          setTab("arrange");
+          setView("arrange");
         },
       },
     );
@@ -2871,7 +2907,7 @@ export default function App() {
         icon: "folder",
         run: () => {
           setActiveFolder(folder.path);
-          setTab("folders");
+          setView("styles");
         },
       });
     }
@@ -2924,12 +2960,12 @@ export default function App() {
         // Smart audition: arrow through the folder without touching the mouse.
         event.preventDefault();
         stepActive(event.key === "ArrowDown" ? 1 : -1);
-      } else if (event.key >= "1" && event.key <= String(TABS.length)) {
-        setTab(TABS[Number(event.key) - 1].id);
+      } else if (event.key >= "1" && event.key <= String(TABS.length) && !event.ctrlKey && !event.metaKey) {
+        setView(defaultView(TABS[Number(event.key) - 1].id));
       } else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "z") {
         event.preventDefault();
         void handleUndo();
-      } else if (event.key === "Enter" && tab === "arrange") {
+      } else if (event.key === "Enter" && view === "arrange") {
         void handleArrange();
       } else if (event.key === "Escape") {
         if (paletteOpen) setPaletteOpen(false);
@@ -2940,10 +2976,10 @@ export default function App() {
     return () => window.removeEventListener("keydown", onKey);
   }, [autoPreview, chooseFolder, handleArrange, handleUndo, paletteOpen, runScan, stepActive, tab]);
 
-  const counts: Partial<Record<TabId, number>> = {
+  const counts: Partial<Record<ViewId, number>> = {
     duplicates: visibleGroups.length,
     rename: renameRows.filter((r) => r.changed).length,
-    folders: styledFolderNames.size,
+    styles: styledFolderNames.size,
     insights: insights.length,
   };
 
@@ -2963,7 +2999,8 @@ export default function App() {
 
       <TopBar
         tab={tab}
-        setTab={setTab}
+        view={view}
+        setTab={(next) => setView(defaultView(next))}
         counts={counts}
         root={root}
         demo={!tauri}
@@ -2980,6 +3017,29 @@ export default function App() {
         onReduceEffects={(value) => setEffects(value ? "low" : "high")}
         onAbout={() => setAboutOpen(true)}
       />
+
+      {/* The sub-views of the current tab. A tab with one view gets no bar at all,
+          so "Consolidate the tabs" never means "one more row to read". */}
+      {viewsOf(tab).length > 1 ? (
+        <nav className="subnav" role="tablist" aria-label={`${tab} views`}>
+          {viewsOf(tab).map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              role="tab"
+              className="subtab"
+              aria-selected={view === item.id}
+              aria-label={`${item.label} — ${item.hint}`}
+              onClick={() => setView(item.id)}
+            >
+              <Icon name={item.icon} size={13} />
+              <span className="subtab-label">{item.label}</span>
+              <span className="subtab-hint">{item.hint}</span>
+              {counts[item.id] ? <span className="pill">{counts[item.id]}</span> : null}
+            </button>
+          ))}
+        </nav>
+      ) : null}
 
       {scanProgress ? <ScanRail progress={scanProgress} /> : null}
 
@@ -3070,8 +3130,8 @@ export default function App() {
           the whole tree and left the window blank. Now the failing tab explains
           itself and everything else keeps working.
         */}
-        <PanelBoundary key={tab} name={PANEL_NAMES[tab]} onRecover={handlePanelRecover}>
-        {tab === "arrange" ? (
+        <PanelBoundary key={view} name={PANEL_NAMES[view]} onRecover={handlePanelRecover}>
+        {view === "arrange" ? (
           <ArrangeTab
             rule={rule}
             excludedCount={excludedCount}
@@ -3115,7 +3175,7 @@ export default function App() {
           />
         ) : null}
 
-        {tab === "rules" ? (
+        {view === "rules" ? (
           <RulesTab
             rules={rules}
             onChange={setRules}
@@ -3131,10 +3191,12 @@ export default function App() {
             onAutoEvery={(every) => setAutoMode({ ...autoMode, every })}
             defaultFolder={root}
             onPickFolder={pickFolder}
+            suggestions={ruleSuggestions}
+            onAdopt={adoptSuggestion}
           />
         ) : null}
 
-        {tab === "compare" ? (
+        {view === "compare" ? (
           <CompareTab
             root={root}
             folders={folders}
@@ -3168,7 +3230,7 @@ export default function App() {
           />
         ) : null}
 
-        {tab === "duplicates" ? (
+        {view === "duplicates" ? (
           <DuplicatesTab
             groups={visibleGroups}
             options={dupOptions}
@@ -3209,7 +3271,7 @@ export default function App() {
           />
         ) : null}
 
-        {tab === "rename" ? (
+        {view === "rename" ? (
           <RenameTab
             mode={renameMode}
             setMode={setRenameMode}
@@ -3223,7 +3285,7 @@ export default function App() {
           />
         ) : null}
 
-        {tab === "folders" ? (
+        {view === "styles" ? (
           <FoldersTab
             folders={allFolders}
             styles={styles}
@@ -3281,7 +3343,7 @@ export default function App() {
           />
         ) : null}
 
-        {tab === "insights" ? (
+        {view === "insights" ? (
           <InsightsTab
             insights={insights}
             stats={{
@@ -3300,7 +3362,7 @@ export default function App() {
           />
         ) : null}
 
-        {tab === "log" ? (
+        {view === "activity" ? (
           <LogTab
             entries={log}
             actions={actions}
@@ -3313,7 +3375,7 @@ export default function App() {
           />
         ) : null}
 
-        {tab === "settings" ? (
+        {view === "settings" ? (
           <SettingsTab
             settings={settings}
             onChange={applySettings}

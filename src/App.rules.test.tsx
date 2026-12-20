@@ -60,7 +60,8 @@ describe("Rules inside the app", () => {
   it("reads the stored rule, previews what it would file, and files it on request", async () => {
     render(<App />);
 
-    fireEvent.click(await screen.findByRole("tab", { name: /rules/i }));
+    fireEvent.click(await screen.findByRole("tab", { name: "Organise" }));
+    fireEvent.click(await screen.findByRole("tab", { name: /^Rules/ }));
     expect(await screen.findByText("If extension is pdf → move it to Papers")).toBeTruthy();
 
     // The tab checks the watched folders on its own, so the preview is already there.
@@ -94,7 +95,8 @@ describe("a rule that renames while it files", () => {
     );
     render(<App />);
 
-    fireEvent.click(await screen.findByRole("tab", { name: /rules/i }));
+    fireEvent.click(await screen.findByRole("tab", { name: "Organise" }));
+    fireEvent.click(await screen.findByRole("tab", { name: /^Rules/ }));
     const editor = await screen.findByText("If extension is pdf → move it to Papers and rename it to “inv-{name}”");
     expect(editor).toBeTruthy();
 
